@@ -256,6 +256,15 @@ export function useTabLifecycle(options: UseTabLifecycleOptions) {
   ]);
 
   const activateTab = useCallback((nextActive: SessionTabData) => {
+    // A view that was reloaded holds tab shells, not transcripts. Ask the host
+    // for this tab's record document instead of re-reading the engine.
+    const recordDoc = nextActive.recordDoc;
+    if (nextActive.sessionId && (!recordDoc || !recordDoc.hasOpened)) {
+      sendTabCommand(nextActive.id, 'transcript.request', {
+        haveRevision: recordDoc?.revision ?? 0,
+      });
+    }
+
     activeTabIdRef.current = nextActive.id;
     setActiveTabId(nextActive.id);
     syncHostActiveTabTo(nextActive.id);

@@ -804,10 +804,9 @@ const App = () => {
         const sessionId = wireSessionId || currentSessionIdRef.current;
         const currentKey = `${sessionId}:${next}:${nextId}`;
         if (changed || (next && lastLoadedRevertStateRef.current !== currentKey)) {
+          // The revert boundary is UI state; the removals already arrived as
+          // record-level facts. Do not re-read the session from the engine.
           lastLoadedRevertStateRef.current = currentKey;
-          if (sessionId) {
-            loadHistorySession(sessionId);
-          }
         }
       } catch (err) {
         console.warn('[App] malformed onRevertStateUpdate payload', err, args);

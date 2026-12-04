@@ -190,30 +190,6 @@ public class OpencodeBuddyChatWindow {
     // Swing containers repaint with the new theme color, not just the webview's CSS.
     private ThemeConfigService.RegisteredCallback swingThemeCallbackHandle;
 
-    // Coalesces session_updated reloads. SessionState's message list is not
-    // thread-safe and loadFromServer() runs async, so concurrent background-task
-    // completions must not reload at the same time. Guarded by sessionReloadLock.
-    private final Object sessionReloadLock = new Object();
-    private boolean sessionReloadInFlight = false;
-    private boolean sessionReloadPending = false;
-    // A session_updated reload that arrived while a turn was streaming is parked
-    // here and drained at stream end (onStreamEnded). See {@link DeferredReload}.
-    private final DeferredReload deferredReload = new DeferredReload();
-    // Backstop for the parked reload. onStreamEnded is the fast drain path, but it
-    // is edge-triggered: a defer that lands just after the stream-end edge (a
-    // cross-thread check-then-act between the daemon reader's isStreamActive() read
-    // and the stream reader's streamActive=false + drain), or the LAST background
-    // answer of a fan-out with no following stream end, would otherwise never be
-    // drained — the answer stays invisible forever. This alarm re-checks after a
-    // short delay and drains the parked reload the moment the stream is idle,
-    // without ever reloading mid-stream. Pooled thread: draining kicks off an async
-    // loadFromServer() that reads JSONL, so it must not run on the EDT.
-    private static final int DEFERRED_RELOAD_SAFETY_DRAIN_MS = 500;
-    private final Disposable safetyAlarmDisposable =
-            Disposer.newDisposable("ccgui-deferred-reload-safety");
-    private final Alarm deferredReloadSafetyAlarm =
-            new Alarm(Alarm.ThreadToUse.POOLED_THREAD, safetyAlarmDisposable);
-
     private HandlerContext handlerContext;
     // volatile: assigned once on the EDT during init, then read lock-free from the JCEF UI thread
     // in handleJavaScriptMessage. The read can no longer piggyback on the host monitor's visibility
@@ -447,17 +423,8 @@ public class OpencodeBuddyChatWindow {
 
             @Override
             public void onStreamEnded() {
-                OpencodeSession current = OpencodeBuddyChatWindow.this.getSession();
-                if (current != null && shouldReconcileTranscriptAtStreamEnd(
-                        current.getProvider(), current.getSessionId())) {
-                    // Grok's live ACP stream can omit file-tool blocks that are present
-                    // in chat_history.jsonl. Reuse the proven same-session reload path
-                    // once the turn is idle so derived edit statistics use final data.
-                    if (current.getState().getError() == null) {
-                        OpencodeBuddyChatWindow.this.deferredReload.defer(current.getSessionId());
-                    }
-                }
-                OpencodeBuddyChatWindow.this.drainDeferredReload();
+                // The turn's facts reached the tab ledger while streaming; a
+                // stream boundary is not a reason to re-read the conversation.
             }
         });
 
@@ -2738,14 +2705,7 @@ public class OpencodeBuddyChatWindow {
 
             @Override
             public void onStreamEnded() {
-                OpencodeSession current = OpencodeBuddyChatWindow.this.getSession(targetSessionId);
-                if (current != null && shouldReconcileTranscriptAtStreamEnd(
-                        current.getProvider(), current.getSessionId())) {
-                    if (current.getState().getError() == null) {
-                        OpencodeBuddyChatWindow.this.deferredReload.defer(current.getSessionId());
-                    }
-                }
-                OpencodeBuddyChatWindow.this.drainDeferredReload();
+                // Facts are event-driven; nothing to reload at the boundary.
             }
         });
         return newCoalescer;
@@ -4221,19 +4181,11 @@ public class OpencodeBuddyChatWindow {
                         return;
                     }
 
-                    StreamMessageCoalescer coalescer = getStreamCoalescer(updatedSessionId);
-                    boolean isTurnActive = targetSession.isBusy()
-                            || targetSession.isLoading()
-                            || (coalescer != null && coalescer.isStreamActive());
-                    if (isTurnActive) {
-                        deferredReload.defer(updatedSessionId);
-                        scheduleDeferredReloadSafetyDrain();
-                        LOG.info("[OpencodeBuddyChatWindow] session_updated during active turn for " + updatedSessionId + ", deferring reload to stream end");
-                        return;
-                    }
-
-                    LOG.info("[OpencodeBuddyChatWindow] session_updated for sessionId=" + updatedSessionId + ", reloading from server");
-                    requestSessionReload(updatedSessionId);
+                    // A background completion is already carried by the
+                    // record-level facts (records/parts/removals). There is no
+                    // server page to re-read and no list to replace.
+                    LOG.debug("[OpencodeBuddyChatWindow] session_updated for sessionId="
+                            + updatedSessionId + " (no reload: facts are event-driven)");
                 } else if ("task_event".equals(event)) {
                     String taskSessionId = data.has("sessionId") && data.get("sessionId").isJsonPrimitive()
                             ? data.get("sessionId").getAsString() : null;
@@ -4256,249 +4208,6 @@ public class OpencodeBuddyChatWindow {
             this.openCodeSDKBridge.addDaemonEventListener(this.titleEventListener);
         }
 
-    }
-
-    /**
-     * Request a reload of the current session from the server, coalescing
-     * concurrent requests. Multiple session_updated events (e.g. several
-     * background tasks finishing at once) must not run loadFromServer()
-     * concurrently — SessionState's message list is not thread-safe and the
-     * reload runs on a background thread. At most one reload is in flight;
-     * requests arriving during a reload collapse into a single follow-up reload
-     * that reflects the latest JSONL.
-     *
-     * @param targetSessionId the session id this reload is bound to. Carried
-     *     through the whole coalesced chain and re-validated at every step so a
-     *     reload never runs against a session the user has navigated away from
-     *     (the session field is reassigned on the EDT by new-session / restart).
-     */
-    private void requestSessionReload(String targetSessionId) {
-        synchronized (sessionReloadLock) {
-            if (sessionReloadInFlight) {
-                sessionReloadPending = true;
-                return;
-            }
-            sessionReloadInFlight = true;
-        }
-        driveSessionReload(targetSessionId);
-    }
-
-    /**
-     * Run a session_updated reload that was deferred because a turn was
-     * streaming (see the session_updated handler). Called from the coalescer's
-     * onStreamEnded hook when the stream goes inactive — the safe point to
-     * reload, since SessionState is no longer being mutated by a streaming turn.
-     * A no-op when nothing was deferred. The reload still validates the target
-     * session before touching anything (driveSessionReload), so a session the
-     * user has navigated away from is never reloaded.
-     */
-    private void drainDeferredReload() {
-        String target = deferredReload.takeIfRunnable(disposed);
-        if (target == null) {
-            return;
-        }
-        LOG.info("[OpencodeBuddyChatWindow] draining deferred session_updated reload after stream end, sessionId=" + target);
-        requestSessionReload(target);
-    }
-
-    /**
-     * What the safety backstop should do on a tick. Pure function so the
-     * park/stream/dispose state machine is unit-testable without a full
-     * OpencodeBuddyChatWindow.
-     *
-     * <ul>
-     *   <li>{@code DONE} — disposed, or nothing parked (the fast onStreamEnded
-     *       path already drained it): stop polling.</li>
-     *   <li>{@code RECHECK_LATER} — still parked but a stream is active:
-     *       reloading now would race the streaming append, so wait and re-check.</li>
-     *   <li>{@code DRAIN} — parked and the stream is idle: the safe point to
-     *       drain, even though no onStreamEnded edge arrived for this defer.</li>
-     * </ul>
-     */
-    enum SafetyDrainAction { DONE, RECHECK_LATER, DRAIN }
-
-    static SafetyDrainAction decideDeferredReloadSafety(boolean disposed, boolean hasPending, boolean streamActive) {
-        if (disposed || !hasPending) {
-            return SafetyDrainAction.DONE;
-        }
-        return streamActive ? SafetyDrainAction.RECHECK_LATER : SafetyDrainAction.DRAIN;
-    }
-
-    static boolean shouldReconcileTranscriptAtStreamEnd(String provider, String sessionId) {
-        return ("grok".equals(provider) || "opencode".equals(provider)) && sessionId != null && !sessionId.isBlank();
-    }
-
-    /** (Re)arm the safety backstop; overlapping arms collapse to one pending tick. */
-    private void scheduleDeferredReloadSafetyDrain() {
-        if (disposed) {
-            return;
-        }
-        deferredReloadSafetyAlarm.cancelAllRequests();
-        deferredReloadSafetyAlarm.addRequest(this::deferredReloadSafetyTick, DEFERRED_RELOAD_SAFETY_DRAIN_MS);
-    }
-
-    /**
-     * Backstop tick: drain a still-parked reload once the stream is idle, or
-     * re-check later while it is still streaming. Guarantees the last background
-     * answer of a fan-out is never orphaned by a missed/raced onStreamEnded edge.
-     * A no-op when the fast path already drained the parked reload.
-     */
-    private void deferredReloadSafetyTick() {
-        boolean streamActive = streamCoalescer != null && streamCoalescer.isStreamActive();
-        switch (decideDeferredReloadSafety(disposed, deferredReload.hasPending(), streamActive)) {
-            case DRAIN:
-                LOG.info("[OpencodeBuddyChatWindow] safety-draining deferred reload (no stream-end edge followed the defer)");
-                drainDeferredReload();
-                break;
-            case RECHECK_LATER:
-                scheduleDeferredReloadSafetyDrain();
-                break;
-            case DONE:
-            default:
-                break;
-        }
-    }
-
-    /**
-     * Coordinates a session_updated reload that arrived while a turn was
-     * streaming. Reloading mid-stream is unsafe: {@code loadFromServer()} runs
-     * {@code clearMessages()} on SessionState off the EDT, which would race the
-     * streaming append and disturb the live streaming bubble. So the target
-     * session id is parked here and drained at stream end (onStreamEnded),
-     * making background-turn answers appear at the next turn boundary instead of
-     * only after the user reopens the session.
-     *
-     * <p>Thread-safety: {@code defer} is called from the daemon event thread,
-     * {@code takeIfRunnable} from the coalescer's onStreamEnded hook; both are
-     * fully synchronized so a defer/drain interleave never loses or duplicates a
-     * pending reload. {@code take} atomically reads-clears-and-gates in one
-     * critical section (no read/clear window). Coalescing is last-writer-wins:
-     * overlapping background completions collapse into a single reload, which is
-     * correct because a reload always reflects the latest JSONL. Extracted as a
-     * static nested class so the coordination is unit-testable without a full
-     * OpencodeBuddyChatWindow (which needs a Project, JBCefBrowser, etc.).
-     */
-    static final class DeferredReload {
-        private String pendingSessionId;
-
-        /** Park a reload for {@code sessionId} (last writer wins). */
-        synchronized void defer(String sessionId) {
-            this.pendingSessionId = sessionId;
-        }
-
-        /**
-         * Atomically take-and-clear the parked reload, returning its target only
-         * when it should actually run: something was deferred AND the window is
-         * still alive. Returns {@code null} otherwise (and still clears, so a
-         * stale parked id from a disposed window is not left behind). The target
-         * is re-validated against the active session later in
-         * driveSessionReload(), so this only gates the coarse "is there anything
-         * to drain" question.
-         */
-        synchronized String takeIfRunnable(boolean disposed) {
-            String target = pendingSessionId;
-            pendingSessionId = null;
-            return (target != null && !disposed) ? target : null;
-        }
-
-        /** Visible for testing: whether a reload is currently parked. */
-        synchronized boolean hasPending() {
-            return pendingSessionId != null;
-        }
-    }
-
-    private void driveSessionReload(String targetSessionId) {
-        // Re-validate at entry: the session may have been replaced on the EDT
-        // between the listener's sessionId check and this call.
-        if (disposed || !isSessionActive(targetSessionId)) {
-            synchronized (sessionReloadLock) {
-                sessionReloadInFlight = false;
-                sessionReloadPending = false;
-            }
-            return;
-        }
-        OpencodeSession current = getSession(targetSessionId);
-        if (current == null) {
-            current = getSession();
-        }
-        if (current == null) {
-            synchronized (sessionReloadLock) {
-                sessionReloadInFlight = false;
-                sessionReloadPending = false;
-            }
-            return;
-        }
-        current.reconcileWithServer().whenComplete((updated, ex) -> {
-            if (ex != null) {
-                LOG.warn("[OpencodeBuddyChatWindow] session reconcile failed", ex);
-            }
-            boolean runAgain;
-            synchronized (sessionReloadLock) {
-                runAgain = decideReloadCompletion(
-                        sessionReloadPending, disposed, isSessionActive(targetSessionId));
-                // Always clear sessionReloadPending: on the runAgain path the
-                // pending request is consumed; on the finish path any stale flag
-                // (possibly bound to a session the user navigated away from) must
-                // be dropped so the next same-session reload does not inherit it.
-                sessionReloadPending = false;
-                if (!runAgain) {
-                    sessionReloadInFlight = false;
-                }
-            }
-            if (runAgain) {
-                driveSessionReload(targetSessionId);
-            }
-        });
-    }
-
-    /**
-     * Pure decision function for what to do when an in-flight
-     * {@code loadFromServer()} reload completes. Extracted so the coalescing
-     * state machine is unit-testable without constructing a full
-     * OpencodeBuddyChatWindow (which needs a Project, JBCefBrowser, etc.).
-     *
-     * <p>Returns {@code true} (run another reload) only when ALL of:
-     * <ul>
-     *   <li>a follow-up is pending ({@code sessionReloadPending}), AND</li>
-     *   <li>the window is still alive ({@code !disposed}), AND</li>
-     *   <li>the session the reload was started for is still active
-     *       ({@code sessionMatches}). If the user navigated to a different
-     *       session, the pending flag belongs to the old session and must not
-     *       trigger a reload against the new one — the new session drives its
-     *       own lifecycle.</li>
-     * </ul>
-     *
-     * <p>Either way the caller clears {@code sessionReloadPending}; this
-     * function only decides whether to re-run.
-     *
-     * @param pending        current value of {@code sessionReloadPending}
-     * @param disposed       whether the window has been disposed
-     * @param sessionMatches whether {@code session} still identifies the
-     *                       session this reload was bound to
-     * @return {@code true} to collapse the pending request into another reload;
-     *         {@code false} to finish (the in-flight flag is cleared by the
-     *         caller)
-     */
-    static boolean decideReloadCompletion(
-            boolean pending, boolean disposed, boolean sessionMatches) {
-        return pending && !disposed && sessionMatches;
-    }
-
-    /**
-     * Returns true iff the window currently holds the session identified by
-     * {@code sessionId} (i.e. it has not been replaced by a new-session /
-     * restart flow on the EDT). The session field is volatile, so this read is
-     * safe from the daemon-reader and loadFromServer() continuation threads.
-     */
-    private boolean isSessionActive(String sessionId) {
-        if (sessionId == null) {
-            return false;
-        }
-        if (tabRegistry.findBySession(sessionId) != null) {
-            return true;
-        }
-        OpencodeSession current = getSession();
-        return current != null && sessionId.equals(current.getSessionId());
     }
 
     /**
@@ -4794,8 +4503,6 @@ public class OpencodeBuddyChatWindow {
             swingThemeCallbackHandle = null;
         }
         Disposer.dispose(surfaceRefreshAlarmDisposable);
-        deferredReloadSafetyAlarm.cancelAllRequests();
-        Disposer.dispose(safetyAlarmDisposable);
         for (TabRecord record : tabRegistry.liveTabs()) {
             StreamMessageCoalescer c = record.getCoalescer();
             if (c != null && c != streamCoalescer) {
@@ -4965,13 +4672,7 @@ public class OpencodeBuddyChatWindow {
                 return;
             }
             OpencodeSession current = getSession();
-            if (current == null) {
-                publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded")
-                    .field("messageCount", 0)
-                    .build());
-                return;
-            }
-            String currentId = current.getSessionId();
+            String currentId = current != null ? current.getSessionId() : null;
             if (currentId == null) {
                 publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded")
                     .field("messageCount", 0)
@@ -4979,74 +4680,18 @@ public class OpencodeBuddyChatWindow {
                 return;
             }
             String currentTabId = findTabIdForSession(currentId);
-            boolean isTurnActive = current.isBusy()
-                    || current.isLoading()
-                    || (streamCoalescer != null && streamCoalescer.isStreamActive());
-            if (isTurnActive) {
-                deferredReload.defer(currentId);
-                LOG.info("[OpencodeBuddyChatWindow] Same-session resume deferred — "
-                        + "turn active, will reload at stream end, sessionId=" + currentId);
-                // Frontend may have begun a transition (cleared the list). Release the
-                // guard now so a later deferred reload can paint; if the list is empty
-                // the stream-end drain will repopulate it.
-                publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded")
-                    .session(currentId)
-                    .tab(currentTabId)
-                    .field("messageCount", current.getMessages().size())
-                    .build());
-                return;
+            // Re-opening the session that is already active is a view refresh:
+            // hand that tab its ledger copy instead of re-reading the engine.
+            if (currentTabId != null) {
+                republishTranscript(currentTabId);
             }
-            LOG.info("[OpencodeBuddyChatWindow] Same-session resume soft reload (no interrupt), sessionId=" + currentId);
-            // Do not only requestSessionReload: that path never signals historyLoadComplete,
-            // so a frontend that cleared the list under __sessionTransitioning stays blank.
-            OpencodeSession restoring = current;
-            restoring.loadFromServer().thenRun(() -> ApplicationManager.getApplication().invokeLater(() -> {
-                if (disposed || getSession() != restoring) {
-                    publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded")
-                    .session(currentId)
-                    .tab(currentTabId)
-                    .field("messageCount", 0)
-                    .build());
-                    markHistoryLoaded(currentId);
-                    return;
-                }
-                int count = restoring.getMessages().size();
-                StreamMessageCoalescer targetCoalescer = getStreamCoalescer(currentId);
-                if (targetCoalescer == null) {
-                    targetCoalescer = streamCoalescer;
-                }
-                if (targetCoalescer != null) {
-                    targetCoalescer.flush(seq -> {
-                        if (!disposed) {
-                            publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded")
-                        .session(currentId)
-                        .tab(currentTabId)
-                        .field("messageCount", count)
-                        .build());
-                            syncRevertStateToFrontend(restoring);
-                            markHistoryLoaded(currentId);
-                        }
-                    });
-                } else {
-                    publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded")
-                        .session(currentId)
-                        .tab(currentTabId)
-                        .field("messageCount", count)
-                        .build());
-                    syncRevertStateToFrontend(restoring);
-                    markHistoryLoaded(currentId);
-                }
-            })).exceptionally(ex -> {
-                LOG.warn("[OpencodeBuddyChatWindow] Same-session soft reload failed: " + ex.getMessage(), ex);
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    if (!disposed) {
-                        publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded").build());
-                        callJavaScript("addErrorMessage",
-                                JsUtils.escapeJs("Failed to reload session: " + ex.getMessage()));
-                    }
-                });
-                return null;
-            });
+            publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded")
+                .session(currentId)
+                .tab(currentTabId)
+                .field("messageCount", current.getMessages().size())
+                .build());
+            syncRevertStateToFrontend(current);
+            markHistoryLoaded(currentId);
         });
     }
 

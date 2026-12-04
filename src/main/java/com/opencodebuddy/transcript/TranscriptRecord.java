@@ -27,6 +27,7 @@ public final class TranscriptRecord {
     private final String id;
     private String role;
     private String parentId;
+    private long turnId;
     private long createdAt;
     private long completedAt;
     private Status status;
@@ -62,6 +63,10 @@ public final class TranscriptRecord {
         return status;
     }
 
+    public long turnId() {
+        return turnId;
+    }
+
     public long createdAt() {
         return createdAt;
     }
@@ -93,6 +98,9 @@ public final class TranscriptRecord {
             this.orphan = false;
         }
         this.parentId = stringOrNull(record, "parentID");
+        if (record.has("turnId") && !record.get("turnId").isJsonNull()) {
+            this.turnId = longOrZero(record, "turnId");
+        }
         this.createdAt = longOrZero(record, "createdAt");
         this.completedAt = longOrZero(record, "completedAt");
         String nextStatus = stringOrNull(record, "status");
@@ -203,6 +211,7 @@ public final class TranscriptRecord {
         TranscriptRecord copy = new TranscriptRecord(id);
         copy.role = role;
         copy.parentId = parentId;
+        copy.turnId = turnId;
         copy.createdAt = createdAt;
         copy.completedAt = completedAt;
         copy.status = status;
@@ -225,6 +234,7 @@ public final class TranscriptRecord {
         if (parentId != null) {
             json.addProperty("parentID", parentId);
         }
+        json.addProperty("turnId", turnId);
         json.addProperty("createdAt", createdAt);
         json.addProperty("completedAt", completedAt);
         json.addProperty("status", switch (status) {

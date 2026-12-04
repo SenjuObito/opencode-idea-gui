@@ -175,8 +175,17 @@ public class TranscriptLogTest {
     }
 
     @Test
-    public void revisionAdvancesOnEveryWrite() {
+    public void turnIdIsPreservedFromTheRecordHeader() {
         TranscriptLog log = new TranscriptLog();
+        JsonObject json = record("m1", "assistant", 10);
+        json.addProperty("turnId", 42L);
+        log.upsert(json);
+
+        Assert.assertEquals(42L, log.get("m1").turnId());
+    }
+
+    @Test
+    public void revisionAdvancesOnEveryWrite() {        TranscriptLog log = new TranscriptLog();
         long start = log.revision();
         log.upsert(record("m1", "user", 10));
         log.mergePart("m1", textPart("p1", "x", "m1"));

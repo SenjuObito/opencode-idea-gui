@@ -311,6 +311,11 @@ public class OpenCodeMessageHandler implements MessageCallback {
             if (record == null) {
                 return;
             }
+            // The ledger attributes a record to the turn the engine named on
+            // the envelope. The engine's own record body does not repeat it.
+            if (!record.has("turnId") && engineTurnId > 0) {
+                record.addProperty("turnId", engineTurnId);
+            }
             transcriptLog.upsert(record);
         } catch (Exception e) {
             LOG.debug("[Transcript] malformed record fact: " + e.getMessage());

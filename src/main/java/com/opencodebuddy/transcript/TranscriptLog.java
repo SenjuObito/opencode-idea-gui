@@ -32,6 +32,9 @@ public final class TranscriptLog {
     private final Set<String> dirtyRemovals = new LinkedHashSet<>();
     /** A cold start (or a full snapshot) must be sent instead of a stage. */
     private boolean fullReloadPending = true;
+    /** A past page waiting to be delivered as its own `pull` frame. */
+    private List<JsonObject> pendingPull = null;
+    private boolean pendingPullEarlier;
     private long revision;
     /** The revision the view is known to have (updated on every drain). */
     private long deliveredRevision;
@@ -169,14 +172,30 @@ public final class TranscriptLog {
         });
         for (TranscriptRecord record : fresh) {
             byId.put(record.id(), record);
-            dirtyUpserts.add(record.id());
         }
         order.addAll(0, fresh.stream().map(TranscriptRecord::id).toList());
         loadedFrom += fresh.size();
         hasEarlier = earlier;
+        pendingPull = new ArrayList<>(fresh.size());
+        for (TranscriptRecord record : fresh) {
+            pendingPull.add(record.toJson());
+        }
+        pendingPullEarlier = earlier;
         revision++;
         return fresh.size();
     }
+
+    /** Take the past page that must travel as its own `pull` frame. */
+    public synchronized Pull consumePull() {
+        if (pendingPull == null) {
+            return null;
+        }
+        Pull pull = new Pull(revision, pendingPull, loadedFrom, pendingPullEarlier);
+        pendingPull = null;
+        return pull;
+    }
+
+    public record Pull(long revision, List<JsonObject> records, int loadedFrom, boolean hasEarlier) {}
 
     /** Prepend an older page; already-known ids are skipped. */
     public synchronized int prepend(List<JsonObject> records, boolean earlier) {

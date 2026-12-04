@@ -67,6 +67,12 @@ public class OpencodeSession {
      * and it is parsed into exactly this session's callback.
      */
     private final TabStreamRouter streamRouter;
+    /**
+     * Identity of this session incarnation. Bumped whenever the host rebuilds
+     * the transcript from the engine (new session, cold history load), so a
+     * view can tell an old document from the current one.
+     */
+    private volatile String engineEpoch = java.util.UUID.randomUUID().toString();
 
     // SDK bridge
     private final OpenCodeSDKBridge openCodeSDKBridge;
@@ -385,6 +391,15 @@ public class OpencodeSession {
         return streamRouter;
     }
 
+    /** Identity of this session incarnation (see {@link #bumpEngineEpoch()}). */
+    public String getEngineEpoch() {
+        return engineEpoch;
+    }
+
+    public void bumpEngineEpoch() {
+        this.engineEpoch = java.util.UUID.randomUUID().toString();
+    }
+
     /**
      * This tab's transcript ledger.
      *
@@ -475,6 +490,7 @@ public class OpencodeSession {
      * Set session ID and working directory (used for session restoration).
      */
     public void setSessionInfo(String sessionId, String cwd) {
+        this.engineEpoch = java.util.UUID.randomUUID().toString();
         state.setSessionId(sessionId);
         if (sessionId != null && !sessionId.trim().isEmpty()) {
             callbackFacade.notifySessionIdReceived(sessionId);

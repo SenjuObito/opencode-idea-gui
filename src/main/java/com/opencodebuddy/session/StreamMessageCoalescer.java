@@ -58,6 +58,8 @@ public class StreamMessageCoalescer {
 
     /** The tab that owns this coalescer; stamped on every snapshot it pushes. */
     private volatile String tabId;
+    /** Identity of this tab's incarnation. */
+    private volatile long tabEpoch;
 
     private final Object lock = new Object();
     private final Alarm updateAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD);
@@ -159,6 +161,11 @@ public class StreamMessageCoalescer {
 
     public void setTabId(String tabId) {
         this.tabId = tabId;
+    }
+
+    /** Identity of this tab's incarnation; bumped when the tab is rebuilt. */
+    public void setTabEpoch(long tabEpoch) {
+        this.tabEpoch = tabEpoch;
     }
 
     /**
@@ -422,6 +429,8 @@ public class StreamMessageCoalescer {
         boolean full = log.consumeFullReload();
         TranscriptLog.Changes changes = log.drainChanges();
         final String tab = tabId;
+        final String engineEpoch = owner.getEngineEpoch();
+        final long tabEpoch = this.tabEpoch;
         if (full) {
             final String recordsJson = new com.google.gson.Gson().toJson(log.toJson());
             final long revision = log.revision();
@@ -430,11 +439,29 @@ public class StreamMessageCoalescer {
             publish("transcript.open", b -> b
                     .session(targetSession)
                     .tab(tab)
+                    .field("engineEpoch", engineEpoch)
+                    .field("tabEpoch", tabEpoch)
                     .field("revision", revision)
                     .field("loadedFrom", loadedFrom)
                     .field("hasEarlier", hasEarlier)
                     .field("records", recordsJson));
             return;
+        }
+        TranscriptLog.Pull pull = log.consumePull();
+        if (pull != null) {
+            final String pullJson = new com.google.gson.Gson().toJson(pull.records());
+            final long pullRevision = pull.revision();
+            final int pullLoadedFrom = pull.loadedFrom();
+            final boolean pullHasEarlier = pull.hasEarlier();
+            publish("transcript.pull", b -> b
+                    .session(targetSession)
+                    .tab(tab)
+                    .field("engineEpoch", engineEpoch)
+                    .field("tabEpoch", tabEpoch)
+                    .field("revision", pullRevision)
+                    .field("loadedFrom", pullLoadedFrom)
+                    .field("hasEarlier", pullHasEarlier)
+                    .field("records", pullJson));
         }
         if (changes.isEmpty()) {
             return;
@@ -458,6 +485,8 @@ public class StreamMessageCoalescer {
         publish("transcript.stage", b -> b
                 .session(targetSession)
                 .tab(tab)
+                .field("engineEpoch", engineEpoch)
+                .field("tabEpoch", tabEpoch)
                 .field("baseRevision", baseRevision)
                 .field("revision", revision)
                 .field("ops", opsJson));

@@ -107,6 +107,7 @@ public final class TabSessionFactory {
         if (effectiveCoalescer != null) {
             effectiveCoalescer.setTabId(tabId.value());
             effectiveCoalescer.setSessionId(canonicalSessionId);
+            effectiveCoalescer.setTabEpoch(record.getEpoch());
         }
 
         registry.bind(tabId, canonicalSessionId,

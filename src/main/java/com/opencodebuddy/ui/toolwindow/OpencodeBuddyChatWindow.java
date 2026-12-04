@@ -2482,6 +2482,8 @@ public class OpencodeBuddyChatWindow {
         publishTabEvent(com.opencodebuddy.tab.TabEvent.of("transcript.open")
                 .tab(tabIdStr)
                 .session(session.getSessionId())
+                .field("engineEpoch", session.getEngineEpoch())
+                .field("tabEpoch", record.getEpoch())
                 .field("revision", log.revision())
                 .field("loadedFrom", log.loadedFrom())
                 .field("hasEarlier", log.hasEarlier())

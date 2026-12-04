@@ -44,6 +44,8 @@ export type TranscriptStageOp =
   | { op: 'parts'; messageID: string; parts: TranscriptPart[] };
 
 export interface TranscriptOpenPayload {
+  engineEpoch?: string;
+  tabEpoch?: number;
   revision: number;
   loadedFrom: number;
   hasEarlier: boolean;
@@ -51,6 +53,8 @@ export interface TranscriptOpenPayload {
 }
 
 export interface TranscriptStagePayload {
+  engineEpoch?: string;
+  tabEpoch?: number;
   baseRevision: number;
   revision: number;
   ops: TranscriptStageOp[];
@@ -79,6 +83,10 @@ function mergeParts(current: TranscriptPart[], incoming: TranscriptPart[]): Tran
 
 export class TranscriptDoc {
   revision = 0;
+  /** Identity of the host session incarnation this document belongs to. */
+  engineEpoch = '';
+  /** Identity of this tab's incarnation. */
+  tabEpoch = 0;
   loadedFrom = 0;
   hasEarlier = false;
   /**
@@ -107,6 +115,8 @@ export class TranscriptDoc {
       ? payload.revision : 0;
     this.revision = revision;
     this.hasOpened = true;
+    this.engineEpoch = typeof payload?.engineEpoch === 'string' ? payload.engineEpoch : '';
+    this.tabEpoch = Number.isSafeInteger(Number(payload?.tabEpoch)) ? Number(payload?.tabEpoch) : 0;
     this.loadedFrom = Number.isSafeInteger(payload?.loadedFrom) ? payload.loadedFrom : 0;
     this.hasEarlier = payload?.hasEarlier === true;
     this.order = [];
@@ -121,6 +131,36 @@ export class TranscriptDoc {
   }
 
   /**
+   * Apply a past page as its own frame.
+   *
+   * <p>The page is older than every row this document holds, so the known
+   * rows stay and only the new ones are placed in front. No stage base
+   * comparison applies: the host already produced this page from its ledger.</p>
+   */
+  applyPull(payload: TranscriptOpenPayload & { records?: TranscriptRecord[] }): void {
+    if (!this.hasOpened) return;
+    const records = Array.isArray(payload?.records) ? payload.records : [];
+    const fresh: TranscriptRecord[] = [];
+    for (const record of records) {
+      if (!record || typeof record.id !== 'string' || !record.id) continue;
+      if (this.byId.has(record.id)) continue;
+      this.byId.set(record.id, record);
+      fresh.push(record);
+    }
+    fresh.sort((a, b) => {
+      const left = typeof a.createdAt === 'number' && a.createdAt > 0 ? a.createdAt : Number.MAX_SAFE_INTEGER;
+      const right = typeof b.createdAt === 'number' && b.createdAt > 0 ? b.createdAt : Number.MAX_SAFE_INTEGER;
+      return left - right;
+    });
+    this.order = [...fresh.map((record) => record.id), ...this.order];
+    this.loadedFrom = Number.isSafeInteger(payload?.loadedFrom) ? payload.loadedFrom : this.loadedFrom;
+    this.hasEarlier = payload?.hasEarlier === true;
+    if (Number.isSafeInteger(payload?.revision)) {
+      this.revision = Math.max(this.revision, payload.revision);
+    }
+  }
+
+  /**
    * Fold a stage into the document.
    *
    * <p>`stale` means the host sent a frame this document has already passed;
@@ -128,6 +168,13 @@ export class TranscriptDoc {
    * an open instead of guessing.</p>
    */
   applyStage(payload: TranscriptStagePayload): StageOutcome {
+    // A stage without the matching document identity belongs to another
+    // incarnation: discard it instead of folding it into this one.
+    const engineEpoch = typeof payload?.engineEpoch === 'string' ? payload.engineEpoch : '';
+    const tabEpoch = Number.isSafeInteger(Number(payload?.tabEpoch)) ? Number(payload?.tabEpoch) : 0;
+    if (!this.hasOpened || engineEpoch !== this.engineEpoch || tabEpoch !== this.tabEpoch) {
+      return 'diverged';
+    }
     const baseRevision = Number.isSafeInteger(payload?.baseRevision) ? payload.baseRevision : -1;
     const revision = Number.isSafeInteger(payload?.revision) ? payload.revision : -1;
     if (revision < 0) return 'diverged';

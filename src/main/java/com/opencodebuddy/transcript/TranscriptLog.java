@@ -1,5 +1,6 @@
 package com.opencodebuddy.transcript;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
@@ -183,6 +184,44 @@ public final class TranscriptLog {
         pendingPullEarlier = earlier;
         revision++;
         return fresh.size();
+    }
+
+    /**
+     * Mirror the session's terminal error into the ledger.
+     *
+     * <p>The old snapshot was the only carrier of this row; with snapshots
+     * retired the error has to be a record like everything else. A blank error
+     * removes the row, so a recovered turn does not leave a stale notice.</p>
+     */
+    public synchronized void syncError(String text) {
+        boolean present = text != null && !text.isBlank();
+        TranscriptRecord existing = byId.get("session-error");
+        if (!present) {
+            if (existing != null) {
+                remove(java.util.Set.of("session-error"));
+            }
+            return;
+        }
+        if (existing != null) {
+            String current = existing.parts().isEmpty()
+                    ? "" : TranscriptRecord.stringOrEmpty(existing.parts().get(0), "text");
+            if (text.equals(current)) {
+                return;
+            }
+        }
+        JsonObject record = new JsonObject();
+        record.addProperty("id", "session-error");
+        record.addProperty("role", "error");
+        record.addProperty("status", "complete");
+        record.addProperty("createdAt", existing != null ? existing.createdAt() : System.currentTimeMillis());
+        JsonArray parts = new JsonArray();
+        JsonObject part = new JsonObject();
+        part.addProperty("id", "session-error:text");
+        part.addProperty("type", "text");
+        part.addProperty("text", text);
+        parts.add(part);
+        record.add("parts", parts);
+        upsert(record);
     }
 
     /** Take the past page that must travel as its own `pull` frame. */

@@ -2455,7 +2455,7 @@ public class OpencodeBuddyChatWindow {
      * ledger, so a view that reloaded or fell behind is restored without an
      * engine read and without a lossy page.</p>
      */
-    private void republishTranscript(String tabIdStr) {
+    public void republishTranscript(String tabIdStr) {
         if (tabIdStr == null || tabIdStr.isBlank()) {
             return;
         }
@@ -4931,6 +4931,11 @@ public class OpencodeBuddyChatWindow {
             @Override
             public String findTabIdForSession(String sessionId) {
                 return OpencodeBuddyChatWindow.this.findTabIdForSession(sessionId);
+            }
+
+            @Override
+            public void republishTranscript(String tabId) {
+                OpencodeBuddyChatWindow.this.republishTranscript(tabId);
             }
 
             @Override

@@ -426,6 +426,7 @@ public class StreamMessageCoalescer {
         if (log == null) {
             return;
         }
+        log.syncError(currentErrorText(owner));
         boolean full = log.consumeFullReload();
         TranscriptLog.Changes changes = log.drainChanges();
         final String tab = tabId;
@@ -490,6 +491,22 @@ public class StreamMessageCoalescer {
                 .field("baseRevision", baseRevision)
                 .field("revision", revision)
                 .field("ops", opsJson));
+    }
+
+    /** The terminal error this session should show, from either carrier. */
+    private static String currentErrorText(OpencodeSession owner) {
+        String error = owner.getState().getError();
+        if (error != null && !error.isBlank()) {
+            return error;
+        }
+        java.util.List<OpencodeSession.Message> messages = owner.getState().getMessages();
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            OpencodeSession.Message message = messages.get(i);
+            if (message != null && message.type == OpencodeSession.Message.Type.ERROR) {
+                return message.content;
+            }
+        }
+        return null;
     }
 
     private void sendToWebView(

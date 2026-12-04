@@ -114,6 +114,10 @@ public class ChatWindowDelegate {
         /** The tab that owns a canonical session id (null when unknown). */
         String findTabIdForSession(String sessionId);
 
+        /** Send one tab's transcript ledger as a full document (reload replay). */
+        default void republishTranscript(String tabId) {
+        }
+
         /** Bind a forked session to the tab the webview reserved for it. */
         void bindForkedSession(String targetTabId, String sessionId);
 
@@ -751,18 +755,8 @@ public class ChatWindowDelegate {
                         .build());
             }
 
-            SessionState.MessageWindow window = session.getState().getMessageWindow();
-            List<OpencodeSession.Message> confirmed = window.confirmed();
-            OpencodeSession.Message live = window.live();
-            if (!confirmed.isEmpty() || live != null) {
-                String messagesJson = MessageJsonConverter.convertMessagesToJson(confirmed);
-                String liveJson = live != null ? MessageJsonConverter.convertMessageToJson(live) : null;
-                host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("message.snapshot")
-                        .session(sessionId)
-                        .tab(tabId)
-                        .field("messages", messagesJson)
-                        .json("live", liveJson)
-                        .build());
+            if (tabId != null) {
+                host.republishTranscript(tabId);
             }
 
             host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loading")
@@ -802,8 +796,7 @@ public class ChatWindowDelegate {
 
             LOG.info("Replayed current session state to frontend: sessionId="
                     + (sessionId != null ? sessionId : "(none)")
-                    + ", messages=" + confirmed.size()
-                    + ", liveDraft=" + (live != null)
+                    + ", messages=" + session.getMessages().size()
                     + ", loading=" + session.isLoading()
                     + ", streaming=" + streamActive);
         } catch (Exception e) {

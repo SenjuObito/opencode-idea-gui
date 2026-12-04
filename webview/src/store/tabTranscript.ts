@@ -1,6 +1,6 @@
 import type { ClaudeMessage } from '../types';
-import { getRawUuid, mergeRawBlocksDuringStreaming } from '../hooks/windowCallbacks/messageSync';
-import { collectToolResultIds, getRawContentBlocks, getTextLenFromRaw, rawHasContent, toolResultIdsOf } from '../utils/messageRaw';
+import { getRawUuid } from '../hooks/windowCallbacks/messageSync';
+import { getRawContentBlocks } from '../utils/messageRaw';
 
 const EMPTY_MESSAGES: ClaudeMessage[] = [];
 
@@ -79,38 +79,7 @@ export class TabTranscript {
   private order: string[] = [];
   private readonly byId = new Map<string, ClaudeMessage>();
   private local: LocalEntry[] = [];
-  /**
-   * The assistant bubble of the turn currently streaming.
-   *
-   * <p>It is not part of `remote` yet: a host snapshot that was generated
-   * before the last delta must not erase text the user is already reading.
-   * It joins `remote` when the turn settles.</p>
-   */
-  private pendingAssistant: ClaudeMessage | null = null;
   private snapshot: ClaudeMessage[] | null = null;
-  private streamingTurnId: number | null = null;
-  /**
-   * Provider identity of the host's live draft that {@link pendingAssistant}
-   * currently represents.
-   *
-   * <p>Used only to pair the bubble with its host copy when the host stops
-   * reporting it as live (the record then lives in the confirmed window).
-   * It is an identity, not an index: the two messages are the same engine
-   * record, serialized once as draft and once as history.</p>
-   */
-  private pendingHostKey: string | null = null;
-  /** Identity of the newest compaction record already observed. */
-  private lastCompactionKey: string | null = null;
-  /**
-   * Set when a snapshot/tail crossed a compaction boundary.
-   *
-   * <p>The view keeps its own delta buffers for the open turn. Once the
-   * pre-compaction bubble is sealed, those buffers still hold the old segment's
-   * text; the view must drop them before the first post-compaction snapshot
-   * merges, or the new bubble inherits the old text.</p>
-   */
-  private compactionBoundaryCrossed = false;
-
   /** How many leading remote messages came from older disk pages. */
   private paged = 0;
   /** Global index the host's current window starts at. */
@@ -126,14 +95,13 @@ export class TabTranscript {
       this.snapshot = [
         ...this.remoteArray(),
         ...this.local.map((entry) => entry.message),
-        ...(this.pendingAssistant ? [this.pendingAssistant] : []),
       ];
     }
     return this.snapshot;
   }
 
   size(): number {
-    return this.order.length + this.local.length + (this.pendingAssistant ? 1 : 0);
+    return this.order.length + this.local.length;
   }
 
   /**
@@ -167,17 +135,6 @@ export class TabTranscript {
     return this.start;
   }
 
-  streamingAssistantTurn(): number | null {
-    return this.streamingTurnId;
-  }
-
-  /** True once after a snapshot settled a bubble at a compaction boundary. */
-  consumeCompactionBoundary(): boolean {
-    if (!this.compactionBoundaryCrossed) return false;
-    this.compactionBoundaryCrossed = false;
-    return true;
-  }
-
   get(key: string): ClaudeMessage | undefined {
     return this.byId.get(key);
   }
@@ -192,7 +149,7 @@ export class TabTranscript {
    * two are de-duplicated by identity because the window and the page overlap
    * at the boundary.</p>
    */
-  applySnapshot(messages: ClaudeMessage[], baseIndex = 0, live: ClaudeMessage | null = null): void {
+  applySnapshot(messages: ClaudeMessage[], baseIndex = 0, _live: ClaudeMessage | null = null): void {
     const newBase = Number.isSafeInteger(baseIndex) && baseIndex >= 0 ? baseIndex : 0;
 
     // Everything that came before the new window stays in front of it: the
@@ -251,8 +208,6 @@ export class TabTranscript {
     this.replaceRemote(next);
     // Every kept message lies before the new window.
     this.paged = Math.min(headCount, next.length);
-    this.observeCompaction(messages);
-    this.applyLiveDraft(live);
   }
 
   /**
@@ -303,23 +258,11 @@ export class TabTranscript {
       if (entry.providerId && removed.has(entry.providerId)) return false;
       return !removed.has(entry.clientId);
     });
-    if (this.pendingAssistant) {
-      const providerId = providerIdOf(this.pendingAssistant);
-      if (providerId && removed.has(providerId)) {
-        this.pendingAssistant = null;
-        this.pendingHostKey = null;
-      }
-    }
     this.replaceRemote(next);
   }
 
   clear(): void {
     this.local = [];
-    this.pendingAssistant = null;
-    this.pendingHostKey = null;
-    this.streamingTurnId = null;
-    this.compactionBoundaryCrossed = false;
-    this.lastCompactionKey = null;
     this.paged = 0;
     this.base = 0;
     this.start = 0;
@@ -404,143 +347,6 @@ export class TabTranscript {
    *   <li>a non-empty older streaming bubble is finalised and a new one opens.</li>
    * </ul>
    */
-  beginAssistant(turnId: number, replay: boolean): number {
-    this.streamingTurnId = turnId;
-    this.snapshot = null;
-    const pending = this.pendingAssistant;
-
-    if (replay) {
-      if (pending) {
-        this.pendingAssistant = { ...pending, isStreaming: true, __turnId: turnId };
-        return this.indexOfPending();
-      }
-      const lastIndex = this.lastRemoteAssistantIndex();
-      if (lastIndex >= 0) {
-        // A replay reuses the last assistant bubble: moving it to `pending`
-        // keeps it out of the next host snapshot until the turn settles.
-        const last = this.byId.get(this.order[lastIndex])!;
-        this.removeRemoteAt(lastIndex);
-        this.pendingAssistant = { ...last, isStreaming: true, __turnId: turnId };
-        return this.indexOfPending();
-      }
-    }
-
-    if (pending) {
-      if (pending.__turnId === turnId) {
-        this.pendingAssistant = { ...pending, isStreaming: true };
-        return this.indexOfPending();
-      }
-      if (!hasContent(pending)) {
-        // An empty placeholder from an older turn is reclaimed, not finalised:
-        // finalising it would leave a blank ghost bubble behind.
-        this.pendingAssistant = {
-          ...pending,
-          content: '',
-          isStreaming: true,
-          timestamp: new Date().toISOString(),
-          __turnId: turnId,
-        };
-        return this.indexOfPending();
-      }
-      if (!(typeof pending.__turnId === 'number' && pending.__turnId > 0)) {
-        // The host's live draft arrived before turn.started and was adopted as
-        // this tab's bubble. It is already the bubble of this turn.
-        this.pendingAssistant = { ...pending, isStreaming: true, __turnId: turnId };
-        return this.indexOfPending();
-      }
-      this.settleAssistant(pending.__turnId ?? null);
-    }
-
-    const lastIndex = this.lastRemoteAssistantIndex();
-    if (lastIndex >= 0) {
-      const last = this.byId.get(this.order[lastIndex])!;
-      const lastTurnId = last.__turnId;
-      // Only a bubble this webview opened for an earlier turn is a leftover.
-      // History rows can carry `isStreaming: true` with no turn id; they are
-      // not this session's turn and must be left exactly as loaded.
-      const isOlderStreamingTurn = last.isStreaming
-        && typeof lastTurnId === 'number'
-        && lastTurnId > 0
-        && lastTurnId < turnId;
-      if (isOlderStreamingTurn) {
-        if (!hasContent(last)) {
-          // An empty placeholder from an older turn is reclaimed, not finalised:
-          // finalising it would leave a blank ghost bubble behind.
-          this.removeRemoteAt(lastIndex);
-          this.pendingAssistant = {
-            ...last,
-            content: '',
-            isStreaming: true,
-            timestamp: new Date().toISOString(),
-            __turnId: turnId,
-          };
-          return this.indexOfPending();
-        }
-        // Close it in place: pushing it to the end would move the bubble below
-        // the tool results that belong to this turn.
-        this.replaceMessageAt(lastIndex, { ...last, isStreaming: false });
-      }
-    }
-
-    this.pendingAssistant = {
-      type: 'assistant',
-      content: '',
-      isStreaming: true,
-      timestamp: new Date().toISOString(),
-      __turnId: turnId,
-    };
-    return this.indexOfPending();
-  }
-
-  /** Patch the assistant bubble of `turnId` (or the newest assistant). */
-  patchAssistant(
-    turnId: number | null,
-    updater: (message: ClaudeMessage) => ClaudeMessage,
-  ): number {
-    const pending = this.pendingAssistant;
-    if (pending && (turnId == null || pending.__turnId === turnId)) {
-      this.pendingAssistant = updater(pending);
-      return this.indexOfPending();
-    }
-    const list = this.remoteArray();
-    const segmentStart = this.segmentStartIndex();
-    let index = -1;
-    if (turnId != null) {
-      for (let i = list.length - 1; i >= segmentStart; i--) {
-        if (list[i]?.type === 'assistant' && list[i].__turnId === turnId) {
-          index = i;
-          break;
-        }
-      }
-    }
-    if (index < 0) index = this.lastRemoteAssistantIndex();
-    if (index < 0) return -1;
-    list[index] = updater(list[index]);
-    this.replaceRemote(list);
-    return index;
-  }
-
-  /** Close the streaming bubble of a turn and stamp its duration. */
-  settleAssistant(turnId: number | null, durationMs?: number): void {
-    this.streamingTurnId = null;
-    const pending = this.pendingAssistant;
-    if (pending) {
-      this.pendingAssistant = null;
-      this.pendingHostKey = null;
-      this.pushRemote({
-        ...pending,
-        isStreaming: false,
-        durationMs: durationMs != null && pending.durationMs == null ? durationMs : pending.durationMs,
-      });
-      return;
-    }
-    this.patchAssistant(turnId, (message) => ({
-      ...message,
-      isStreaming: false,
-      durationMs: durationMs != null && message.durationMs == null ? durationMs : message.durationMs,
-    }));
-  }
-
   /**
    * Rebuild per-turn metadata over the whole transcript.
    *
@@ -572,7 +378,6 @@ export class TabTranscript {
       if (message) this.byId.set(key, { ...message });
     }
     this.local = this.local.map((entry) => ({ ...entry, message: { ...entry.message } }));
-    if (this.pendingAssistant) this.pendingAssistant = { ...this.pendingAssistant };
     this.snapshot = null;
   }
 
@@ -583,200 +388,6 @@ export class TabTranscript {
    * and thinking blocks read the raw form, so updating only `content` would
    * leave them stale.</p>
    */
-  appendDelta(delta: string, turnId: number | null): void {
-    const apply = (message: ClaudeMessage): ClaudeMessage => {
-      const nextContent = (message.content ?? '') + delta;
-      const raw = message.raw;
-      if (!raw || typeof raw !== 'object') {
-        // A bubble that never carried raw still needs one: the renderer reads
-        // text blocks from raw, and the ending snapshot is merged into it.
-        return {
-          ...message,
-          content: nextContent,
-          raw: {
-            type: 'assistant',
-            message: { content: [{ type: 'text', text: nextContent }] },
-          } as ClaudeMessage['raw'],
-        };
-      }
-      const rawObj = { ...(raw as Record<string, unknown>) } as Record<string, unknown>;
-      const messageObj: Record<string, unknown> = rawObj.message
-        ? { ...(rawObj.message as Record<string, unknown>) }
-        : { content: [] as unknown[] };
-      const blocks: unknown[] = Array.isArray(messageObj.content) ? [...(messageObj.content as unknown[])] : [];
-      const lastIndex = blocks.length - 1;
-      const last = blocks[lastIndex] as { type?: string; text?: string } | undefined;
-      if (lastIndex >= 0 && last?.type === 'text') {
-        blocks[lastIndex] = { ...last, text: (last.text ?? '') + delta };
-      } else {
-        blocks.push({ type: 'text', text: delta });
-      }
-      messageObj.content = blocks;
-      rawObj.message = messageObj;
-      return { ...message, content: nextContent, raw: rawObj as ClaudeMessage['raw'] };
-    };
-
-    const pending = this.pendingAssistant;
-    if (pending && (turnId == null || pending.__turnId === turnId)) {
-      this.pendingAssistant = apply(pending);
-      this.snapshot = null;
-      return;
-    }
-    // A delta never rewrites a sealed assistant. When the current segment has
-    // no assistant yet (the first delta after a compaction), open a new bubble;
-    // otherwise patch the segment's assistant (background tabs, replays).
-    if (this.lastRemoteAssistantIndex() >= 0) {
-      this.patchAssistant(turnId, apply);
-      return;
-    }
-    this.openStreamingBubble(turnId ?? this.streamingTurnId ?? -1);
-    this.pendingAssistant = apply(this.pendingAssistant as ClaudeMessage);
-    this.snapshot = null;
-  }
-
-  /** Open an empty streaming bubble for the current segment. */
-  private openStreamingBubble(turnId: number): void {
-    this.streamingTurnId = turnId;
-    this.pendingAssistant = {
-      type: 'assistant',
-      content: '',
-      isStreaming: true,
-      timestamp: new Date().toISOString(),
-      __turnId: turnId,
-    };
-  }
-
-  /**
-   * Settle the streaming turn.
-   *
-   * <p>Merges the final text/raw, drops an empty bubble, recovers tool results
-   * that arrived while the UI was between frames, and rebuilds the per-turn
-   * footer metadata. Everything happens in one write so no observer can see a
-   * half-settled transcript.</p>
-   *
-   */
-  finalizeStreamingTurn(
-    params: {
-      turnId: number;
-      content: string;
-      backendRaw: unknown;
-      durationMs?: number;
-      pendingToolResults: Array<{ content: string; raw: unknown }>;
-      toolResultTimestamp: string;
-    },
-    rebuild: (messages: ClaudeMessage[]) => ClaudeMessage[],
-  ): void {
-    const pending = this.pendingAssistant;
-    const list = this.remoteArray();
-    let index = -1;
-    let current: ClaudeMessage | undefined;
-
-    if (pending && (params.turnId <= 0 || pending.__turnId === params.turnId)) {
-      current = pending;
-      this.pendingAssistant = null;
-      this.pendingHostKey = null;
-    } else if (pending) {
-      // A pending bubble of another turn has to land before this one settles.
-      list.push(pending);
-      this.pendingAssistant = null;
-      this.pendingHostKey = null;
-      index = list.length - 1;
-      current = pending;
-    }
-    const segmentStart = lastCompactionIndex(list) + 1;
-    if (!current) {
-      for (let i = list.length - 1; i >= segmentStart; i--) {
-        if (list[i]?.type === 'assistant' && list[i].__turnId === params.turnId) {
-          index = i;
-          current = list[i];
-          break;
-        }
-      }
-    }
-    if (!current) {
-      // A bubble that lost its `__turnId` (or never carried one) is still the
-      // open turn: an open turn cannot have a settled last assistant.
-      for (let i = list.length - 1; i >= segmentStart; i--) {
-        if (list[i]?.type === 'assistant' && list[i].isStreaming) {
-          index = i;
-          current = list[i];
-          break;
-        }
-      }
-    }
-    if (current && index < 0) {
-      index = list.length;
-      list.push(current);
-    }
-
-    if (current && index >= 0) {
-      const currentContent = current.content ?? '';
-      // The delta buffer normally mirrors the host text; when the confirmed
-      // copy is further ahead (a dropped delta), keep the longer side instead
-      // of rolling the visible reply backwards.
-      const finalContent = params.content && params.content.length >= currentContent.length
-        ? params.content
-        : currentContent || params.content || '';
-      let finalRaw = current.raw;
-      if (params.backendRaw != null) {
-        const backendTextLen = getTextLenFromRaw(params.backendRaw);
-        const existingTextLen = getTextLenFromRaw(finalRaw);
-        const backendBlocks = getRawContentBlocks(params.backendRaw);
-        const existingBlocks = getRawContentBlocks(finalRaw);
-        const preferBackend = backendTextLen > existingTextLen
-          || (backendTextLen === existingTextLen && backendBlocks.length >= existingBlocks.length);
-
-        if (typeof params.backendRaw === 'object' && params.backendRaw !== null) {
-          const backendObj = params.backendRaw as Record<string, unknown>;
-          const currentObj = (finalRaw && typeof finalRaw === 'object' ? finalRaw : {}) as Record<string, unknown>;
-          finalRaw = {
-            ...(preferBackend ? backendObj : currentObj),
-            ...(backendObj.turnUsage ? { turnUsage: backendObj.turnUsage } : {}),
-            ...(backendObj.turnCostUsd !== undefined ? { turnCostUsd: backendObj.turnCostUsd } : {}),
-            ...(backendObj.tokens ? { tokens: backendObj.tokens } : {}),
-            ...(backendObj.durationMs !== undefined ? { durationMs: backendObj.durationMs } : {}),
-          } as ClaudeMessage['raw'];
-        } else if (preferBackend) {
-          finalRaw = params.backendRaw as ClaudeMessage['raw'];
-        }
-      }
-      const hasAnyContent = Boolean(
-        (typeof finalContent === 'string' && finalContent.trim().length > 0)
-        || rawHasContent(finalRaw),
-      );
-      if (!hasAnyContent) {
-        list.splice(index, 1);
-      } else {
-        list[index] = {
-          ...current,
-          content: finalContent,
-          raw: finalRaw,
-          isStreaming: false,
-          __turnId: params.turnId,
-          ...(params.durationMs != null ? { durationMs: params.durationMs } : {}),
-        };
-      }
-    }
-
-    // Recover tool results that were in the pending snapshot but would be lost
-    // when the rAF flush is cancelled: their cards would spin forever.
-    if (params.pendingToolResults.length > 0) {
-      const known = collectToolResultIds(list);
-      for (const message of params.pendingToolResults) {
-        const candidate = { ...message, type: 'user', timestamp: params.toolResultTimestamp } as ClaudeMessage;
-        const ids = toolResultIdsOf(candidate);
-        if (ids.some((id) => !known.has(id))) {
-          list.push(candidate);
-          for (const id of ids) known.add(id);
-        }
-      }
-    }
-
-    this.replaceRemote(rebuild(list));
-    this.streamingTurnId = null;
-    this.pendingHostKey = null;
-  }
-
   // ── optimistic bubbles ───────────────────────────────────────────────────
 
   addLocal(clientId: string, message: ClaudeMessage): void {
@@ -849,159 +460,6 @@ export class TabTranscript {
    * one. Comparing identities (not the window index) makes this idempotent
    * across snapshots and tails.</p>
    */
-  private observeCompaction(messages: ClaudeMessage[]): void {
-    let record: ClaudeMessage | undefined;
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i]?.type === 'compaction') {
-        record = messages[i];
-        break;
-      }
-    }
-    if (!record) {
-      this.lastCompactionKey = null;
-      return;
-    }
-    const key = draftKeyOf(record) ?? fingerprint(record);
-    if (key === this.lastCompactionKey) return;
-    this.lastCompactionKey = key;
-    // Only a segment that is actually open has buffers to reset. A card loaded
-    // with history must not clear the current turn's text on the next frame.
-    if (this.pendingAssistant) this.compactionBoundaryCrossed = true;
-  }
-
-  /**
-   * Apply the host's live draft.
-   *
-   * <p>`live` is the assistant row the engine is still producing. It is never
-   * part of the confirmed window, so it may only land in
-   * {@link pendingAssistant}. When the host stops reporting it as live, the
-   * same record has moved into the confirmed window; the bubble is merged into
-   * that copy and dropped, which is what makes "one AI reply = one row" hold
-   * through a long conversation's tail transport.</p>
-   */
-  private applyLiveDraft(live: ClaudeMessage | null): void {
-    const pending = this.pendingAssistant;
-    if (!live) {
-      if (pending) this.commitPendingToHost(pending);
-      return;
-    }
-
-    const key = draftKeyOf(live);
-    if (key && this.indexOfDraftHost(key) >= 0) {
-      // The draft is already in the confirmed window: this is the late copy of
-      // a final frame that arrived after the turn settled. Adopting it would
-      // grow a second bubble for the same engine record.
-      if (pending && draftKeysCompatible(this.pendingHostKey, key)) {
-        this.commitPendingToHost(pending);
-      }
-      return;
-    }
-    if (pending) {
-      const pendingKey = this.pendingHostKey;
-      if (pendingKey && key && !draftKeysCompatible(pendingKey, key)) {
-        // A different draft is live: the engine committed the previous one
-        // (for example before a compaction card) and opened a new segment.
-        if (!this.commitPendingToHost(pending)) {
-          this.pushRemote({ ...pending, isStreaming: false });
-          this.pendingAssistant = null;
-          this.pendingHostKey = null;
-        }
-      }
-    }
-
-    const current = this.pendingAssistant;
-    if (current) {
-      this.pendingAssistant = mergeHostDraft(current, live);
-      if (key) this.pendingHostKey = key;
-      this.snapshot = null;
-      return;
-    }
-
-    const turnId = this.streamingTurnId;
-    this.pendingAssistant = {
-      ...live,
-      isStreaming: true,
-      ...(turnId != null && turnId > 0 ? { __turnId: turnId } : {}),
-    };
-    this.pendingHostKey = key;
-    this.snapshot = null;
-  }
-
-  /**
-   * Pair the streaming bubble with its now-confirmed host record.
-   *
-   * <p>The host reports the draft as no longer live only after it has moved
-   * into the confirmed window. Merging the bubble into that record keeps the
-   * engine's structural blocks and the deltas' newer text in one message.</p>
-   *
-   * @return {@code true} when the confirmed copy was found and absorbed it
-   */
-  private commitPendingToHost(pending: ClaudeMessage): boolean {
-    const key = this.pendingHostKey;
-    let index = -1;
-    if (key) {
-      index = this.indexOfDraftHost(key);
-      if (index < 0) return false;
-    } else {
-      // The bubble never saw a live frame (a very fast turn, or deltas that
-      // were coalesced away). The host says no draft is live, so the newest
-      // confirmed assistant of this turn is its committed copy. Requiring
-      // content and a real user prompt keeps this from adopting an earlier
-      // turn's answer.
-      if (!hasContent(pending)) return false;
-      index = this.lastConfirmedAssistantOfOpenTurn();
-      if (index < 0) return false;
-    }
-    const host = this.byId.get(this.order[index]);
-    if (!host) return false;
-    this.replaceMessageAt(index, {
-      ...mergePendingIntoHost(host, pending),
-      isStreaming: false,
-      ...(typeof pending.__turnId === 'number' ? { __turnId: pending.__turnId } : {}),
-    });
-    this.pendingAssistant = null;
-    this.pendingHostKey = null;
-    return true;
-  }
-
-  /**
-   * Newest confirmed assistant after this turn's real user prompt.
-   *
-   * <p>Used only when the open bubble has no provider identity to match. The
-   * segment starts after the last compaction card, so the sealed assistant is
-   * never selected for a post-compaction bubble.</p>
-   */
-  private lastConfirmedAssistantOfOpenTurn(): number {
-    const start = this.segmentStartIndex();
-    let prompt = -1;
-    for (let i = this.order.length - 1; i >= start; i -= 1) {
-      const message = this.byId.get(this.order[i]);
-      if (message?.type === 'user' && !isToolResultMessage(message)) {
-        prompt = i;
-        break;
-      }
-    }
-    if (prompt < 0) return -1;
-    for (let i = this.order.length - 1; i > prompt; i -= 1) {
-      if (this.byId.get(this.order[i])?.type === 'assistant') return i;
-    }
-    return -1;
-  }
-
-  private indexOfDraftHost(key: string): number {
-    for (let i = this.order.length - 1; i >= 0; i -= 1) {
-      const message = this.byId.get(this.order[i]);
-      if (message && draftKeysCompatible(draftKeyOf(message), key)) return i;
-    }
-    return -1;
-  }
-
-  /**
-   * Drop optimistic bubbles the host has now echoed.
-   *
-   * <p>The echo carries a different timestamp (and often no uuid yet), so
-   * identity is the content of a user message, not its record id.</p>
-   */
   private reconcileLocal(): void {
     if (this.local.length === 0) return;
     const remoteContent = new Set(
@@ -1023,100 +481,6 @@ export class TabTranscript {
     this.snapshot = null;
   }
 
-  private indexOfPending(): number {
-    return this.order.length + this.local.length;
-  }
-
-  /**
-   * Index of the first remote message after the newest compaction boundary.
-   *
-   * <p>Streaming lookups stop here: an assistant from before the boundary is
-   * sealed and must never be patched, reclaimed or finalized again.</p>
-   */
-  private segmentStartIndex(): number {
-    for (let i = this.order.length - 1; i >= 0; i--) {
-      if (this.byId.get(this.order[i])?.type === 'compaction') return i + 1;
-    }
-    return 0;
-  }
-
-  private lastRemoteAssistantIndex(): number {
-    for (let i = this.order.length - 1; i >= this.segmentStartIndex(); i--) {
-      if (this.byId.get(this.order[i])?.type === 'assistant') return i;
-    }
-    return -1;
-  }
-
-
-  private removeRemoteAt(index: number): void {
-    const key = this.order[index];
-    if (!key) return;
-    this.order.splice(index, 1);
-    this.byId.delete(key);
-    this.snapshot = null;
-  }
-
-  private pushRemote(message: ClaudeMessage): void {
-    const known = new Set(this.remoteArray().map(fingerprint));
-    if (known.has(fingerprint(message))) {
-      this.snapshot = null;
-      return;
-    }
-    this.replaceRemote([...this.remoteArray(), message]);
-  }
-}
-
-function hasContent(message: ClaudeMessage): boolean {
-  if ((message.content ?? '').trim().length > 0) return true;
-  const raw = message.raw as { message?: { content?: unknown } } | undefined;
-  const content = raw?.message?.content;
-  return Array.isArray(content) && content.length > 0;
-}
-
-/**
- * Identity of a host message used for the live-draft handoff.
- *
- * <p>Includes both the provider id and the creation timestamp: a provider can
- * use one response id across several transcript rows, so the id alone is not a
- * message identity. The live draft and its confirmed copy are the same engine
- * object, so both fields match while other rows do not.</p>
- *
- * <p>Deliberately not used for general window de-duplication: overlapping
- * snapshots are de-duplicated by their content fingerprint.</p>
- */
-function draftKeyOf(message: ClaudeMessage): string | null {
-  const raw = message.raw && typeof message.raw === 'object'
-    ? message.raw as Record<string, unknown>
-    : null;
-  const topLevelId = (message as Record<string, unknown>).id;
-  const rawId = raw?.id;
-  const id = typeof topLevelId === 'string' && topLevelId
-    ? topLevelId
-    : typeof rawId === 'string' && rawId
-      ? rawId
-      : '';
-  const timestamp = message.timestamp != null ? String(message.timestamp) : '';
-  if (!id && !timestamp) return null;
-  // NUL-separated so an id/timestamp cannot be mistaken for another field.
-  return `${message.type}\u0000${id}\u0000${timestamp}`;
-}
-
-/**
- * Whether two draft keys name the same engine message.
- *
- * <p>The first placeholder can be serialized before the provider assigns its
- * id, then the same draft is serialized with the id. Same type and timestamp,
- * with one side's id still empty, is the same record; a new turn's draft has a
- * different timestamp or a different id.</p>
- */
-function draftKeysCompatible(a: string | null, b: string | null): boolean {
-  if (!a || !b) return false;
-  if (a === b) return true;
-  const [typeA, idA, timestampA] = a.split('\u0000');
-  const [typeB, idB, timestampB] = b.split('\u0000');
-  return typeA === typeB
-    && timestampA === timestampB
-    && (idA === idB || !idA || !idB);
 }
 
 function contentKey(message: ClaudeMessage): string {
@@ -1124,60 +488,9 @@ function contentKey(message: ClaudeMessage): string {
 }
 
 /** A user row that only carries tool results, not a prompt. */
-function isToolResultMessage(message: ClaudeMessage): boolean {
-  if ((message.content ?? '').trim() === '[tool_result]') return true;
-  const raw = message.raw as { content?: unknown; message?: { content?: unknown } } | undefined;
-  const blocks = raw?.content ?? raw?.message?.content;
-  return Array.isArray(blocks) && blocks.some((block) => (
-    Boolean(block)
-    && typeof block === 'object'
-    && (block as { type?: unknown }).type === 'tool_result'
-  ));
-}
-
 function providerIdOf(message: ClaudeMessage): string | null {
   const uuid = getRawUuid(message);
   return uuid ?? null;
 }
 
 /** Index of the newest compaction record, or -1. */
-function lastCompactionIndex(messages: ClaudeMessage[]): number {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i]?.type === 'compaction') return i;
-  }
-  return -1;
-}
-
-/**
- * Merge the host's live draft into the webview's streaming bubble.
- *
- * <p>The host owns identity and structural blocks; the bubble owns whichever
- * text is further ahead (a delta can land before the next coalesced frame).</p>
- */
-function mergeHostDraft(pending: ClaudeMessage, live: ClaudeMessage): ClaudeMessage {
-  const pendingContent = pending.content ?? '';
-  const liveContent = live.content ?? '';
-  return {
-    ...live,
-    content: pendingContent.length > liveContent.length ? pendingContent : liveContent,
-    raw: mergeRawBlocksDuringStreaming(pending.raw, live.raw) as ClaudeMessage['raw'],
-    isStreaming: true,
-    ...(typeof pending.__turnId === 'number' ? { __turnId: pending.__turnId } : {}),
-  };
-}
-
-/**
- * Merge a settled streaming bubble into the host's confirmed copy.
- *
- * <p>Only text and raw blocks the webview saw first are carried over; identity,
- * structure and timestamps come from the host record.</p>
- */
-function mergePendingIntoHost(host: ClaudeMessage, pending: ClaudeMessage): ClaudeMessage {
-  const hostContent = host.content ?? '';
-  const pendingContent = pending.content ?? '';
-  return {
-    ...host,
-    content: pendingContent.length > hostContent.length ? pendingContent : hostContent,
-    raw: mergeRawBlocksDuringStreaming(pending.raw, host.raw) as ClaudeMessage['raw'],
-  };
-}

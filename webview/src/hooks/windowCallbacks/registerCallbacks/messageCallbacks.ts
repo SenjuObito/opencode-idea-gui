@@ -70,12 +70,9 @@ export function registerMessageCallbacks(
     messagesContainerRef,
     suppressNextStatusToastRef,
     streamingContentRef,
-    streamingThinkingRef,
     isStreamingRef,
     streamingMessageIndexRef,
-    streamingTurnIdRef,
     findLastAssistantIndex,
-    patchAssistantForStreaming,
     updateContextUsageData,
     closeContextUsageDialog,
     currentSessionIdRef,
@@ -152,9 +149,6 @@ export function registerMessageCallbacks(
         if (!Array.isArray(raw)) return;
         const base = typeof baseIndexArg === 'number' ? baseIndexArg : Number(baseIndexArg);
         transcript.applySnapshot(raw as ClaudeMessage[], Number.isSafeInteger(base) ? base : 0, live);
-        // Background tabs have no delta buffers; discard the boundary flag so it
-        // cannot reset the active tab later.
-        transcript.consumeCompactionBoundary();
       } catch (error) {
         console.error('[MultiSession] Failed to parse background updateMessages', error);
       }
@@ -244,36 +238,10 @@ export function registerMessageCallbacks(
 
       getTabStore().mutateActiveTranscript((transcript) => {
         transcript.applySnapshot(backendMessages, hasWindowBase ? (parsedBase as number) : 0, live);
-        // A boundary seals the pre-compaction bubble into remote. The delta
-        // buffers still describe that old segment, so drop them before the
-        // first post-compaction snapshot merges into a new bubble.
-        if (transcript.consumeCompactionBoundary()) {
-          streamingContentRef.current = '';
-          streamingThinkingRef.current = '';
-          streamingMessageIndexRef.current = -1;
-        }
         transcript.rebuildMetadata((list) => stripDuplicateTrailingToolMessages(
           reconstructTurnMetadata(list, { skipTrailingTurn: isStreamingRef.current }),
           options.currentProviderRef.current,
         ));
-        if (!isStreamingRef.current) return;
-        const currentTurnId = streamingTurnIdRef.current;
-        const index = transcript.patchAssistant(currentTurnId, (message) => {
-          const backendContent = typeof message.content === 'string' ? message.content : '';
-          // The delta buffer can be ahead of the coalesced snapshot; never let
-          // the snapshot roll visible text backwards.
-          if (streamingContentRef.current && streamingContentRef.current.length >= backendContent.length) {
-            return patchAssistantForStreaming({
-              ...message,
-              content: streamingContentRef.current,
-              isStreaming: true,
-              __turnId: currentTurnId,
-            });
-          }
-          if (backendContent) streamingContentRef.current = backendContent;
-          return { ...message, isStreaming: true, __turnId: currentTurnId };
-        });
-        if (index >= 0) streamingMessageIndexRef.current = index;
       });
 
       window.__lastAcceptedMessageCount = backendMessages.length;

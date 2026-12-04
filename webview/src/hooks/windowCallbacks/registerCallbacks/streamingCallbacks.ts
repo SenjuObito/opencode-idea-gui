@@ -5,17 +5,15 @@
  * onStreamStart, onContentDelta, onThinkingDelta, onStreamEnd, onPermissionDenied.
  */
 
-import { startTransition } from 'react';
 import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
-import type { ClaudeMessage, ClaudeRawMessage } from '../../../types';
-import { sendWindowCommand, cardDebugLog } from '../../../utils/bridge';
+import type { ClaudeMessage } from '../../../types';
+import { sendWindowCommand } from '../../../utils/bridge';
 import { registerHostEvents } from '../../../utils/hostEventRegistry';
 import { isSessionTransitioning, owningTabIdForSession } from '../tabTransition';
 import { readJson, type HostEventEnvelope, type HostEventPayload } from '../../../utils/hostEventTypes';
 import { THROTTLE_INTERVAL } from '../../useStreamingMessages';
 import { parseSequence, advanceMinAcceptedSequence } from '../sequenceBarrier';
 import { getStreamEndHandlingMode } from '../messageSync';
-import { reconstructTurnMetadata } from '../../../utils/turnMetadataReconstruction';
 import { resolveSessionId } from '../../../utils/sessionIdentity';
 import { getTabStore } from '../../../store/tabStore';
 
@@ -179,7 +177,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     contentUpdateTimeoutRef,
     lastThinkingUpdateRef,
     thinkingUpdateTimeoutRef,
-    patchAssistantForStreaming,
   } = options;
 
   // ── Stream stall watchdog ──
@@ -211,11 +208,10 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     window.__lastStreamActivityAt = Date.now();
   };
 
-  const onStreamStart = (payload: HostEventPayload | undefined, env?: HostEventEnvelope) => {
+  const onStreamStart = (_payload: HostEventPayload | undefined, env?: HostEventEnvelope) => {
     // The identity travels in the envelope, the content in the payload.
     const targetSessionId: string | null = env?.sessionId ?? null;
     const targetTabId: string | null = env?.tabId ?? null;
-    const mode = payload?.mode as string | boolean | undefined;
 
     const tabStore = getTabStore();
     const hasTabs = tabStore.size() > 0;
@@ -241,7 +237,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // A tab that is switching sessions ignores the events of the session it is
     // leaving. Other tabs are unaffected: the guard is per tab.
     if (isSessionTransitioning(targetSessionId)) return;
-    const isReplayStart = mode === 'replay' || mode === true;
     // Clear any stale pending updateMessages from previous turn.
     // This prevents onStreamEnd from using outdated snapshot data.
     if (typeof window.__cancelPendingUpdateMessages === 'function') {
@@ -279,10 +274,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     streamingMessageIndexRef.current = -1;
     turnIdCounterRef.current += 1;
     streamingTurnIdRef.current = turnIdCounterRef.current;
-    getTabStore().mutateActiveTranscript((transcript) => {
-      const index = transcript.beginAssistant(streamingTurnIdRef.current, isReplayStart);
-      if (index >= 0) streamingMessageIndexRef.current = index;
-    });
   };
 
   // rAF-scheduled streaming update: frame-aligned, avoids setTimeout jank.
@@ -321,14 +312,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
           return;
         }
         lastUpdateRef.current = now;
-        startTransition(() => {
-          getTabStore().mutateActiveTranscript((transcript) => {
-            const index = transcript.patchAssistant(streamingTurnIdRef.current, (message) => (
-              patchAssistantForStreaming({ ...message, isStreaming: true })
-            ));
-            if (index >= 0) streamingMessageIndexRef.current = index;
-          });
-        });
       });
     };
     return scheduleRaf;
@@ -364,10 +347,9 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
    * array reference never changed), silently dropping the deltas that arrived
    * in between.</p>
    */
-  const appendDeltaToTab = (t: any, delta: string): void => {
+  const markTabStreamingForDelta = (t: any): void => {
     t.streamingActive = true;
     t.loading = true;
-    t.transcript.appendDelta(delta, t.transcript.streamingAssistantTurn());
   };
 
   const onContentDelta = (payload: HostEventPayload | undefined, env?: HostEventEnvelope) => {
@@ -385,7 +367,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     if (hasTabs && !ownerTabId) return;
     if (ownerTabId && !tabStore.isActiveTab(ownerTabId)) {
       tabStore.updateTab(ownerTabId, (t: any) => {
-        appendDeltaToTab(t, delta);
+        markTabStreamingForDelta(t);
       });
       return;
     }
@@ -482,15 +464,10 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     targetSessionId = resolveSessionId(targetSessionId, 'onStreamEnd');
     if (targetSessionId === null) return;
 
-    const finishTurn = (t: any, calculatedDurationMs?: number) => {
+    const finishTurn = (t: any) => {
       t.streamingActive = false;
       t.loading = false;
-      const streamEndedAt = Date.now();
-      const durMs = calculatedDurationMs ?? (t.turnStartedAt ? streamEndedAt - t.turnStartedAt : undefined);
       t.turnStartedAt = null;
-
-      t.transcript.settleAssistant(null, durMs);
-      t.transcript.rebuildMetadata(reconstructTurnMetadata);
     };
 
     const tabStore = getTabStore();
@@ -500,16 +477,10 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     if (tabStore.size() > 0 && !ownerTabId) return;
     const isBackground = Boolean(ownerTabId) && !tabStore.isActiveTab(ownerTabId);
     if (isBackground) {
-      const turnStartedAt = sessionTurnStartTimes.get(targetSessionId);
       sessionTurnStartTimes.delete(targetSessionId);
-      const streamEndedAt = Date.now();
-      const calculatedDurationMs = turnStartedAt ? streamEndedAt - turnStartedAt : undefined;
-
-      const finishAndReturn = (t: any) => {
-        finishTurn(t, calculatedDurationMs);
-      };
-
-      tabStore.updateTab(ownerTabId, finishAndReturn);
+      tabStore.updateTab(ownerTabId, (t: any) => {
+        finishTurn(t);
+      });
       // The turn is over: drop the runtime of that tab. Keeping it would make
       // the tab restore `isStreaming=true` the next time it is activated,
       // leaving its spinner stuck forever.
@@ -567,111 +538,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // A terminal error row (quota/auth) is the only content of some turns.
     // The pending rAF snapshot must be applied before it is canceled, or the
     // error never reaches the transcript and the quota notice cannot render.
-    const pendingSnapshotHasTerminalError = (): boolean => {
-      if (typeof window.__pendingUpdateJson !== 'string' || window.__pendingUpdateJson.length === 0) {
-        return false;
-      }
-      try {
-        const pending = JSON.parse(window.__pendingUpdateJson) as Array<Record<string, unknown>>;
-        return Array.isArray(pending) && pending.some((message) => message?.type === 'error');
-      } catch {
-        return false;
-      }
-    };
-
-    if (handlingMode === 'minimal') {
-      if (pendingSnapshotHasTerminalError()) {
-        window.__flushPendingUpdateMessages?.(targetSessionId);
-      } else if (typeof window.__cancelPendingUpdateMessages === 'function') {
-        window.__cancelPendingUpdateMessages();
-      }
-      setStreamingActive(false);
-      setLoading(false);
-      setLoadingStartTime(null);
-      setIsThinking(false);
-      window.__streamEndProcessedTurnId = currentTurnId > 0 ? currentTurnId : undefined;
-      return;
-    }
-
-    // FIX: Extract backend final snapshot from pending updateMessages BEFORE cancelling rAF.
-    // The backend's final flush contains the authoritative message state (complete raw blocks).
-    // If onStreamEnd cancels the rAF without processing this snapshot, the final message may
-    // show incomplete content (e.g., last delta missing) or duplicated content in raw blocks.
-    //
-    // FIX: Also preserve tool_result user messages from the pending snapshot.
-    // Previously only the assistant message was extracted; tool_result user messages were
-    // silently dropped when the pending rAF was cancelled.  This caused tool cards to
-    // remain stuck in "pending" state (spinner) even though the tool had completed.
-    let backendSnapshotContent: string | undefined;
-    let backendSnapshotRaw: ClaudeRawMessage | string | undefined = undefined;
-    const pendingToolResultMsgs: Array<{ content: string; raw: Record<string, unknown> }> = [];
-    if (typeof window.__pendingUpdateJson === 'string' && window.__pendingUpdateJson.length > 0) {
-      try {
-        const parsed = JSON.parse(window.__pendingUpdateJson) as Array<Record<string, unknown>>;
-        for (let i = parsed.length - 1; i >= 0; i--) {
-          const msg = parsed[i];
-          // Stop scanning backwards if we cross a user prompt (which started this turn).
-          // Any assistant messages before a user prompt belong to previous turns!
-          if (msg?.type === 'user' && (!msg.content || (typeof msg.content === 'string' && msg.content.trim() !== '[tool_result]'))) {
-            break;
-          }
-          if (msg?.type === 'assistant') {
-            const rawContent = msg.content;
-            const content = typeof rawContent === 'string' ? rawContent : '';
-            if (content) {
-              backendSnapshotContent = content;
-            }
-            const rawVal = msg.raw;
-            if (rawVal != null && (typeof rawVal === 'object' || typeof rawVal === 'string')) {
-              backendSnapshotRaw = rawVal as ClaudeRawMessage | string;
-            }
-            break;
-          }
-        }
-        // Collect tool_result user messages from the pending snapshot so that
-        // completed tool calls are not lost when the rAF is cancelled below.
-        for (let i = 0; i < parsed.length; i++) {
-          const msg = parsed[i];
-          if (msg?.type === 'user' && typeof msg.content === 'string' && msg.content.trim() === '[tool_result]') {
-            const raw = msg.raw as Record<string, unknown> | undefined;
-            if (raw != null && typeof raw === 'object') {
-              pendingToolResultMsgs.push({ content: '[tool_result]', raw });
-            }
-          }
-        }
-      } catch (error) {
-        // __pendingUpdateJson is produced internally by the bridge; a parse failure
-        // indicates an upstream contract violation worth surfacing for diagnosis.
-        cardDebugLog('[Frontend] Failed to parse __pendingUpdateJson on stream end:', error);
-      }
-    }
-
-    // The tail transport never populates __pendingUpdateJson (it is a window,
-    // not a full snapshot). The live draft is the authoritative structural
-    // source in that path, so settle the bubble from it instead of dropping the
-    // host's tool_use/tool_result blocks.
-    if (backendSnapshotRaw === undefined
-      && typeof window.__pendingLiveDraftJson === 'string'
-      && window.__pendingLiveDraftJson.length > 0) {
-      try {
-        const draft = JSON.parse(window.__pendingLiveDraftJson) as Record<string, unknown>;
-        if (typeof draft?.content === 'string' && draft.content) {
-          backendSnapshotContent = draft.content;
-        }
-        if (draft?.raw != null && (typeof draft.raw === 'object' || typeof draft.raw === 'string')) {
-          backendSnapshotRaw = draft.raw as ClaudeRawMessage | string;
-        }
-      } catch (error) {
-        cardDebugLog('[Frontend] Failed to parse __pendingLiveDraftJson on stream end:', error);
-      }
-    }
-
-    if (pendingSnapshotHasTerminalError()) {
-      window.__flushPendingUpdateMessages?.(targetSessionId);
-    } else if (typeof window.__cancelPendingUpdateMessages === 'function') {
-      window.__cancelPendingUpdateMessages();
-    }
-
     // Clear pending rAF callbacks — their content is already in streamingContentRef
     if (contentUpdateTimeoutRef.current != null) {
       cancelAnimationFrame(contentUpdateTimeoutRef.current);
@@ -689,7 +555,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     const currentActiveSessionId = targetSessionId
       ?? tabStore.getActiveSessionId()
       ?? options.currentSessionIdRef?.current; // legacy-allow: a window with no tab strip has only the view's session
-    const turnStartedAt = window.__turnStartedAt ?? (currentActiveSessionId ? sessionTurnStartTimes.get(currentActiveSessionId) : undefined);
     window.__turnStartedAt = undefined;
     if (currentActiveSessionId) {
       sessionTurnStartTimes.delete(currentActiveSessionId);
@@ -697,12 +562,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // Snapshot stream-end time and derived values BEFORE the updater to keep it pure.
     // Date.now() / new Date() inside an updater are impure: React StrictMode double-invokes
     // updaters and would produce two different timestamps for the same stream end.
-    const streamEndedAt = Date.now();
-    const durationMs = (typeof turnStartedAt === 'number' && turnStartedAt > 0)
-      ? streamEndedAt - turnStartedAt
-      : undefined;
-    const toolResultTimestamp = new Date(streamEndedAt).toISOString();
-
     // Snapshot streaming state BEFORE clearing refs - used for post-stream merge guard
     const endedStreamingTurnId = streamingTurnIdRef.current;
 
@@ -710,12 +569,6 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     if (!window.__deniedToolIds) {
       window.__deniedToolIds = new Set<string>();
     }
-    // FIX: Prioritize streaming content over backend snapshot to prevent digit loss
-    // Streaming content has all the latest deltas (including the final one just flushed).
-    // Backend snapshot might be from an earlier coalescer push and may be incomplete.
-    const endedStreamingContent = streamingContentRef.current || backendSnapshotContent || '';
-    const endedBackendRaw = backendSnapshotRaw;
-
     // FIX: Clear streaming refs BEFORE setMessages updater to prevent race conditions.
     //
     // Trade-off analysis:
@@ -754,34 +607,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     window.__lastStreamEndedTurnId = endedStreamingTurnId;
     window.__lastStreamEndedAt = Date.now();
 
-    // Flush final content and finalize the streaming message.
-    // FIX (Issue #1315): Merge interrupted tool detection AND the denied-tool side
-    // effect into this single setMessages call.
-    //
-    // Context: React 18 batches multiple setState calls within the same event handler.
-    // Each updater receives the SAME previous state, and React uses only the LAST
-    // return value for the final state. Previously a second setMessages() that
-    // scanned for interrupted tool_use IDs received stale state and overwrote the
-    // updates made here.
-    //
-    // CRITICAL: the __deniedToolIds mutation MUST also happen inside the updater,
-    // not after setMessages() returns. React 18 does NOT run updaters synchronously
-    // during the setState call — they run later during the render phase. Any value
-    // captured in a closure variable after setMessages() would be empty.
     const transcript = getTabStore().getActiveTab().transcript;
-    getTabStore().mutateActiveTranscript((current) => {
-      current.finalizeStreamingTurn(
-        {
-          turnId: endedStreamingTurnId,
-          content: endedStreamingContent,
-          backendRaw: endedBackendRaw,
-          durationMs,
-          pendingToolResults: pendingToolResultMsgs,
-          toolResultTimestamp,
-        },
-        (messages) => reconstructTurnMetadata(messages, { skipTrailingTurn: false }),
-      );
-    });
 
     // Interrupted tools are read from the settled transcript, so a card whose
     // tool_use never received a result stops spinning instead of outliving the

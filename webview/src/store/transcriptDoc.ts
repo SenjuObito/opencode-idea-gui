@@ -26,6 +26,7 @@ export interface TranscriptRecord {
   id: string;
   role: string;
   parentID?: string | null;
+  turnId?: number | null;
   createdAt?: number | null;
   completedAt?: number | null;
   status?: TranscriptRecordStatus;
@@ -80,6 +81,14 @@ export class TranscriptDoc {
   revision = 0;
   loadedFrom = 0;
   hasEarlier = false;
+  /**
+   * True once the host has sent a full document for this tab.
+   *
+   * <p>A stage alone must never make the document the render source: a tab
+   * opened from history has its rows in the host ledger, but until `open`
+   * arrives the document is not known to cover the conversation.</p>
+   */
+  hasOpened = false;
   private order: string[] = [];
   private readonly byId = new Map<string, TranscriptRecord>();
 
@@ -87,6 +96,7 @@ export class TranscriptDoc {
     this.revision = 0;
     this.loadedFrom = 0;
     this.hasEarlier = false;
+    this.hasOpened = false;
     this.order = [];
     this.byId.clear();
   }
@@ -96,6 +106,7 @@ export class TranscriptDoc {
     const revision = Number.isSafeInteger(payload?.revision) && payload.revision >= 0
       ? payload.revision : 0;
     this.revision = revision;
+    this.hasOpened = true;
     this.loadedFrom = Number.isSafeInteger(payload?.loadedFrom) ? payload.loadedFrom : 0;
     this.hasEarlier = payload?.hasEarlier === true;
     this.order = [];

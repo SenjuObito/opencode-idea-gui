@@ -144,6 +144,40 @@ public final class TranscriptLog {
         }
     }
 
+    /** Prepend an older page of engine entries ({@code {info, parts}}). */
+    public synchronized int prependEngineEntries(List<JsonObject> entries, boolean earlier) {
+        if (entries == null || entries.isEmpty()) {
+            hasEarlier = earlier;
+            return 0;
+        }
+        List<TranscriptRecord> fresh = new ArrayList<>();
+        for (JsonObject entry : entries) {
+            TranscriptRecord record = TranscriptRecord.fromEngineEntry(entry);
+            if (record == null || byId.containsKey(record.id())) {
+                continue;
+            }
+            fresh.add(record);
+        }
+        if (fresh.isEmpty()) {
+            hasEarlier = earlier;
+            return 0;
+        }
+        fresh.sort((left, right) -> {
+            long a = left.createdAt() > 0 ? left.createdAt() : Long.MAX_VALUE;
+            long b = right.createdAt() > 0 ? right.createdAt() : Long.MAX_VALUE;
+            return Long.compare(a, b);
+        });
+        for (TranscriptRecord record : fresh) {
+            byId.put(record.id(), record);
+            dirtyUpserts.add(record.id());
+        }
+        order.addAll(0, fresh.stream().map(TranscriptRecord::id).toList());
+        loadedFrom += fresh.size();
+        hasEarlier = earlier;
+        revision++;
+        return fresh.size();
+    }
+
     /** Prepend an older page; already-known ids are skipped. */
     public synchronized int prepend(List<JsonObject> records, boolean earlier) {
         if (records == null || records.isEmpty()) {
@@ -174,9 +208,50 @@ public final class TranscriptLog {
         return fresh.size();
     }
 
-    /** Replace the whole ledger (cold start only). */
-    public synchronized void reset(List<JsonObject> records, boolean earlier) {
+    /**
+     * Load a history page from the engine's own entries ({@code {info, parts}}).
+     *
+     * <p>This is the one legitimate "cold start": the ledger is empty and the
+     * engine page is the only source. After it lands, the ledger is the
+     * authority and only the live facts extend it.</p>
+     */
+    public synchronized void resetFromEngineEntries(List<JsonObject> entries, boolean earlier) {
         byId.clear();
+        order.clear();
+        dirtyUpserts.clear();
+        dirtyRemovals.clear();
+        loadedFrom = 0;
+        List<TranscriptRecord> parsed = new ArrayList<>();
+        if (entries != null) {
+            for (JsonObject entry : entries) {
+                TranscriptRecord record = TranscriptRecord.fromEngineEntry(entry);
+                if (record == null || byId.containsKey(record.id())) {
+                    continue;
+                }
+                byId.put(record.id(), record);
+                parsed.add(record);
+            }
+        }
+        parsed.sort((left, right) -> {
+            long a = left.createdAt() > 0 ? left.createdAt() : Long.MAX_VALUE;
+            long b = right.createdAt() > 0 ? right.createdAt() : Long.MAX_VALUE;
+            return Long.compare(a, b);
+        });
+        for (TranscriptRecord record : parsed) {
+            order.add(record.id());
+        }
+        loadedFrom = order.size();
+        hasEarlier = earlier;
+        fullReloadPending = true;
+        revision++;
+        // The next delivery is a full document, so this revision is already
+        // what the view will adopt; a stage built against an older one would
+        // be rejected by the view, which is the intended behaviour.
+        deliveredRevision = revision;
+    }
+
+    /** Replace the whole ledger (cold start only). */
+    public synchronized void reset(List<JsonObject> records, boolean earlier) {        byId.clear();
         order.clear();
         loadedFrom = 0;
         if (records != null) {

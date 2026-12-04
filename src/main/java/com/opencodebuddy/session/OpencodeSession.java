@@ -345,6 +345,8 @@ public class OpencodeSession {
         );
         // 历史窗口属于这个会话（= 这个 tab），编排器负责按它翻页。
         this.messageOrchestrator.setHistoryWindow(this.historyWindow);
+        // 冷启动装载页同时灌进记录账本，视图才能在不丢历史的前提下切到它。
+        this.messageOrchestrator.setTranscriptLog(this.streamRouter.getTranscriptLog());
     }
 
     /** 本 tab 从服务端读回了多少历史（opencode 2.x 分页）。 */

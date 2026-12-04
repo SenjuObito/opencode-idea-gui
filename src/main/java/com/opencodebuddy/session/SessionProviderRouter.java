@@ -94,8 +94,22 @@ public class SessionProviderRouter {
      */
     public static final int FIRST_PAGE_SIZE = 200;
 
-    /** One page of a transcript, converted for the session layer. */
-    public record MessagePage(List<JsonObject> messages, String nextCursor, boolean hasEarlier) {
+    /**
+     * One page of a transcript.
+     *
+     * <p>`messages` is converted for the legacy session layer; `records` is the
+     * engine's own {@code {info, parts}} page, used to seed the record ledger on
+     * a cold start. Both describe the same page.</p>
+     */
+    public record MessagePage(
+            List<JsonObject> messages,
+            String nextCursor,
+            boolean hasEarlier,
+            List<JsonObject> records
+    ) {
+        public MessagePage(List<JsonObject> messages, String nextCursor, boolean hasEarlier) {
+            this(messages, nextCursor, hasEarlier, List.of());
+        }
     }
 
     /**
@@ -133,7 +147,15 @@ public class SessionProviderRouter {
                             element, commandStore.entriesFor(sessionId))
                     : java.util.Map.of();
             List<JsonObject> messages = OpenCodeMessageConverter.convert(element, commandTexts);
-            return new MessagePage(messages, page.nextCursor(), page.hasEarlier());
+            java.util.List<JsonObject> rawRecords = new java.util.ArrayList<>();
+            if (element != null && element.isJsonArray()) {
+                for (JsonElement item : element.getAsJsonArray()) {
+                    if (item.isJsonObject()) {
+                        rawRecords.add(item.getAsJsonObject());
+                    }
+                }
+            }
+            return new MessagePage(messages, page.nextCursor(), page.hasEarlier(), rawRecords);
         } catch (Exception e) {
             throw new SessionMessageLoadException(
                     "Failed to load messages for session " + sessionId + ": " + describe(e), e);

@@ -56,6 +56,8 @@ public class SessionMessageOrchestrator {
     private final MessageParser messageParser;
     private final SessionCallbackFacade callbackFacade;
     private final SessionHistoryAccess historyAccess;
+    /** The tab's record ledger, injected by the session. */
+    private volatile com.opencodebuddy.transcript.TranscriptLog transcriptLog;
     private final UsageDisplay usageDisplay;
     private final long initialUuidSyncDelayMs;
     private final long uuidRetryDelayMs;
@@ -69,6 +71,11 @@ public class SessionMessageOrchestrator {
         if (window != null) {
             this.historyWindow = window;
         }
+    }
+
+    /** Inject the tab's record ledger (cold history load seeds it). */
+    public void setTranscriptLog(com.opencodebuddy.transcript.TranscriptLog log) {
+        this.transcriptLog = log;
     }
 
     SessionHistoryWindow getHistoryWindow() {
@@ -224,6 +231,12 @@ public class SessionMessageOrchestrator {
                 }
 
                 state.clearMessages();
+                if (transcriptLog != null) {
+                    // The ledger is empty on a cold open; this page is the only
+                    // source. Seeding it here is what lets the view switch to
+                    // the record document without losing the history.
+                    transcriptLog.resetFromEngineEntries(firstPage.records(), firstPage.hasEarlier());
+                }
                 for (JsonObject msg : serverMessages) {
                     OpencodeSession.Message message = messageParser.parseServerMessage(msg);
                     if (message != null) {
@@ -568,6 +581,10 @@ public class SessionMessageOrchestrator {
                     return;
                 }
                 state.prependMessages(older);
+                if (transcriptLog != null) {
+                    // The same page lands in the ledger, in the past direction.
+                    transcriptLog.prependEngineEntries(page.records(), page.hasEarlier());
+                }
                 callbackFacade.notifyMessagesPrepended(
                         MessageJsonConverter.convertMessagesToJson(older));
                 historyWindow.finishEarlier(

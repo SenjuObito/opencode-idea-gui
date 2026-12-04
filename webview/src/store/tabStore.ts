@@ -256,6 +256,17 @@ export class TabStore {
   }
 
   /**
+   * Announce that a tab's record document changed.
+   *
+   * <p>The document is mutable and lives beside the tab (like the transcript),
+   * so a stage has to wake the store explicitly. Only the tab object is
+   * replaced; the document keeps its identity.</p>
+   */
+  touchTab(tabId: string | null | undefined): void {
+    this.updateTab(tabId, () => { });
+  }
+
+  /**
    * Write the transcript of the tab that owns `sessionId`.
    *
    * <p>Without a tab strip there is exactly one transcript — the view's own —

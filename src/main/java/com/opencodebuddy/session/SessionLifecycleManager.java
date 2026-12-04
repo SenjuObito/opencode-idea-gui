@@ -191,6 +191,10 @@ public class SessionLifecycleManager {
                 return;
             }
             long clearBarrierSeq = (coalescer != null) ? coalescer.resetStreamState() : 0L;
+            // The record ledger belongs to the session being cleared: leaving
+            // the old rows would keep rendering the previous conversation
+            // until the new page lands.
+            existingSession.getTranscriptLog().reset(java.util.List.of(), false);
             host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.cleared")
                     .session(sessionId)
                     .tab(host.findTabIdForSession(sessionId))
@@ -266,6 +270,7 @@ public class SessionLifecycleManager {
         }
 
         long clearBarrierSeq = (newCoalescer != null) ? newCoalescer.resetStreamState() : 0L;
+        newSession.getTranscriptLog().reset(java.util.List.of(), false);
         host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.cleared")
                 .session(sessionId)
                 .tab(host.findTabIdForSession(sessionId))

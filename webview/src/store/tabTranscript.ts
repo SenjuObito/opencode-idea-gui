@@ -2,6 +2,8 @@ import type { ClaudeMessage } from '../types';
 import { getRawUuid, mergeRawBlocksDuringStreaming } from '../hooks/windowCallbacks/messageSync';
 import { collectToolResultIds, getRawContentBlocks, getTextLenFromRaw, rawHasContent, toolResultIdsOf } from '../utils/messageRaw';
 
+const EMPTY_MESSAGES: ClaudeMessage[] = [];
+
 /**
  * One tab's transcript.
  *
@@ -132,6 +134,25 @@ export class TabTranscript {
 
   size(): number {
     return this.order.length + this.local.length + (this.pendingAssistant ? 1 : 0);
+  }
+
+  /**
+   * The optimistic bubbles the host has not echoed yet.
+   *
+   * <p>They are not part of the remote transcript by design: a host snapshot
+   * must never erase a message the user is looking at. The record-document
+   * projection reads them from here while both transports are active.</p>
+   */
+  localMessages(): ClaudeMessage[] {
+    if (this.local.length === 0) {
+      return EMPTY_MESSAGES;
+    }
+    return this.local.map((entry) => entry.message);
+  }
+
+  /** Terminal error rows, which the record stream does not carry. */
+  errorMessages(): ClaudeMessage[] {
+    return this.remoteArray().filter((message) => message.type === 'error');
   }
 
   pagedCount(): number {

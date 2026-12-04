@@ -149,6 +149,30 @@ public final class TranscriptRecord {
             parts.add(part.deepCopy());
             return;
         }
+        // A delta may have opened an implicit accumulator for this part before
+        // the engine's own part arrived (`partId` is unknown at delta time).
+        // Replace it with the engine part, keeping the longer text so a delta
+        // that is ahead of the part update never rolls the visible reply back.
+        String type = stringOrNull(part, "type");
+        if ("text".equals(type) || "reasoning".equals(type)) {
+            for (int i = parts.size() - 1; i >= 0; i--) {
+                JsonObject candidate = parts.get(i);
+                String candidateId = stringOrNull(candidate, "id");
+                if (candidateId == null || !candidateId.contains(":implicit:")) {
+                    continue;
+                }
+                if (!type.equals(stringOrNull(candidate, "type"))) {
+                    continue;
+                }
+                String implicitText = stringOrEmpty(candidate, "text");
+                String engineText = stringOrEmpty(part, "text");
+                if (implicitText.length() > engineText.length()) {
+                    part = part.deepCopy();
+                    part.addProperty("text", implicitText);
+                }
+                parts.remove(i);
+            }
+        }
         for (int i = 0; i < parts.size(); i++) {
             if (partId.equals(stringOrNull(parts.get(i), "id"))) {
                 parts.set(i, part.deepCopy());
@@ -204,6 +228,69 @@ public final class TranscriptRecord {
             field = "text";
         }
         target.addProperty(field, current + text);
+    }
+
+    /**
+     * Build a record from one engine transcript entry ({@code {info, parts}}).
+     *
+     * <p>Used when a session is opened from history: the engine's page is the
+     * only source, and it must land in the ledger in the same shape the live
+     * stream produces, so a later stage continues it instead of looking like a
+     * different conversation.</p>
+     */
+    public static TranscriptRecord fromEngineEntry(JsonObject entry) {
+        if (entry == null) {
+            return null;
+        }
+        JsonObject info = entry.has("info") && entry.get("info").isJsonObject()
+                ? entry.getAsJsonObject("info") : new JsonObject();
+        String id = stringOrNull(info, "id");
+        if (id == null || id.isBlank()) {
+            return null;
+        }
+        JsonObject header = new JsonObject();
+        header.addProperty("id", id);
+        header.addProperty("role", stringOrEmpty(info, "role"));
+        String parentID = stringOrNull(info, "parentID");
+        if (parentID != null) {
+            header.addProperty("parentID", parentID);
+        }
+        long created = 0L;
+        long completed = 0L;
+        if (info.has("time") && info.get("time").isJsonObject()) {
+            JsonObject time = info.getAsJsonObject("time");
+            created = longOrZero(time, "created");
+            completed = longOrZero(time, "completed");
+        }
+        header.addProperty("createdAt", created);
+        header.addProperty("completedAt", completed);
+        header.addProperty("status", completed > 0 ? "complete" : "streaming");
+        String model = stringOrNull(info, "modelID");
+        if (model != null) {
+            header.addProperty("model", model);
+        }
+        if (info.has("tokens") && info.get("tokens").isJsonObject()) {
+            header.add("tokens", info.getAsJsonObject("tokens").deepCopy());
+        }
+        if (info.has("cost") && info.get("cost").isJsonPrimitive()) {
+            try {
+                header.addProperty("cost", info.get("cost").getAsDouble());
+            } catch (Exception ignored) {
+                // A malformed cost must not fail the record.
+            }
+        }
+        header.addProperty("summary", info.has("summary") && info.get("summary").isJsonPrimitive()
+                && info.get("summary").getAsBoolean());
+        String agent = stringOrNull(info, "agent");
+        if (agent != null) {
+            header.addProperty("agent", agent);
+        }
+        if (entry.has("parts") && entry.get("parts").isJsonArray()) {
+            header.add("parts", entry.getAsJsonArray("parts").deepCopy());
+        }
+        TranscriptRecord record = new TranscriptRecord(id);
+        record.applyHeader(header);
+        return record;
     }
 
     /** Deep-enough copy for a snapshot handed to another thread. */

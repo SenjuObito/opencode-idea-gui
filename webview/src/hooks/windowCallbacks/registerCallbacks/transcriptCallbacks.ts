@@ -98,6 +98,7 @@ export function registerTranscriptCallbacks(): void {
       records: records as TranscriptOpenPayload['records'],
     });
     cardDebugLog('[TranscriptDoc] open', { tabId, revision: doc.revision, records: doc.size() });
+    if (tabId) getTabStore().touchTab(tabId);
     reportDifference(tabId, doc);
   };
 
@@ -123,6 +124,7 @@ export function registerTranscriptCallbacks(): void {
       return;
     }
     if (outcome === 'stale') return;
+    if (tabId) getTabStore().touchTab(tabId);
     reportDifference(tabId, doc);
   };
 
@@ -146,6 +148,7 @@ export function registerTranscriptCallbacks(): void {
     }
     doc.loadedFrom = Number.isSafeInteger(loadedFrom) ? loadedFrom : doc.loadedFrom;
     doc.hasEarlier = hasEarlier;
+    if (tabId) getTabStore().touchTab(tabId);
     reportDifference(tabId, doc);
   };
 

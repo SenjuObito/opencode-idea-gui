@@ -175,6 +175,36 @@ public class TranscriptLogTest {
     }
 
     @Test
+    public void anEnginePartReplacesTheImplicitDeltaAccumulator() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "assistant", 10));
+        // A delta with no part id opens an implicit accumulator.
+        log.appendDelta("m1", null, "text", "hello ");
+        log.appendDelta("m1", null, "text", "world");
+
+        // The engine's own part for the same text arrives later.
+        JsonObject enginePart = textPart("p1", "hello world", "m1");
+        log.mergePart("m1", enginePart);
+
+        TranscriptRecord stored = log.get("m1");
+        Assert.assertEquals(1, stored.parts().size());
+        Assert.assertEquals("p1", stored.parts().get(0).get("id").getAsString());
+        Assert.assertEquals("hello world", stored.parts().get(0).get("text").getAsString());
+    }
+
+    @Test
+    public void anEnginePartBehindTheDeltaKeepsTheLongerText() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "assistant", 10));
+        log.appendDelta("m1", null, "text", "hello world");
+
+        JsonObject enginePart = textPart("p1", "hello", "m1");
+        log.mergePart("m1", enginePart);
+
+        Assert.assertEquals("hello world", log.get("m1").parts().get(0).get("text").getAsString());
+    }
+
+    @Test
     public void turnIdIsPreservedFromTheRecordHeader() {
         TranscriptLog log = new TranscriptLog();
         JsonObject json = record("m1", "assistant", 10);

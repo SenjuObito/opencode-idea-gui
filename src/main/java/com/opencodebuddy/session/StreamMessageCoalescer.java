@@ -464,9 +464,6 @@ public class StreamMessageCoalescer {
                     .field("hasEarlier", pullHasEarlier)
                     .field("records", pullJson));
         }
-        if (changes.isEmpty()) {
-            return;
-        }
         com.google.gson.JsonArray ops = new com.google.gson.JsonArray();
         for (com.google.gson.JsonObject record : changes.upserts()) {
             com.google.gson.JsonObject op = new com.google.gson.JsonObject();
@@ -636,12 +633,6 @@ public class StreamMessageCoalescer {
                         }
                         return;
                     }
-                    publish("message.snapshot", b -> b
-                            .session(targetSession)
-                            .tab(tabId)
-                            .field("messages", messagesJson)
-                            .json("live", liveJson)
-                            .field("sequence", pushSequence));
                     String usageSessionId = targetSession;
                     if (usageSessionId == null && owner != null) {
                         usageSessionId = owner.getSessionId();
@@ -656,7 +647,18 @@ public class StreamMessageCoalescer {
                     // Dual-write the record-level transcript beside the legacy
                     // snapshot/tail. The view keeps both during the migration;
                     // `open` resets a view, `stage` folds one drain of facts.
-                    publishTranscript(owner, targetSession);
+                    if (owner != null && owner.getTranscriptLog() != null) {
+                        publishTranscript(owner, targetSession);
+                    } else {
+                        // No ledger (legacy harness/bootstrap): keep the old frame
+                        // so the caller still sees the window.
+                        publish("message.snapshot", b -> b
+                                .session(targetSession)
+                                .tab(tabId)
+                                .field("messages", messagesJson)
+                                .json("live", liveJson)
+                                .field("sequence", pushSequence));
+                    }
                 } catch (Exception e) {
                     LOG.warn("Failed to push updateMessages to webview (payload chars="
                             + messagesJson.length() + "): " + e.getMessage(), e);

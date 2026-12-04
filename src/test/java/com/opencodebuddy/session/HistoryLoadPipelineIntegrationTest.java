@@ -203,7 +203,8 @@ public class HistoryLoadPipelineIntegrationTest {
                 snapshotCalls().isEmpty());
         String push = snapshotCalls().get(snapshotCalls().size() - 1);
         assertTrue("push was not stamped with the session id: " + push,
-                push.startsWith("message.snapshot:" + SESSION_ID + ":["));
+                push.startsWith("transcript.open:" + SESSION_ID + ":")
+                || push.startsWith("message.snapshot:" + SESSION_ID + ":["));
         assertTrue("pushed payload lost the user text", push.contains("帮我看看这个 bug"));
         assertTrue("pushed payload lost the assistant text", push.contains("SessionSendService"));
     }
@@ -331,13 +332,15 @@ public class HistoryLoadPipelineIntegrationTest {
     private String lastPushedPayload() {
         // The snapshot is a named event now: its payload carries the messages.
         for (com.opencodebuddy.tab.TabEvent event : sink.events) {
-            if ("message.snapshot".equals(event.getType())) {
+            if ("transcript.open".equals(event.getType()) || "message.snapshot".equals(event.getType())) {
+                Object records = event.getPayload().get("records");
                 Object messages = event.getPayload().get("messages");
-                assertNotNull("the snapshot carries no messages", messages);
-                return String.valueOf(messages);
+                Object payload = records != null ? records : messages;
+                assertNotNull("the frame carries no messages", payload);
+                return String.valueOf(payload);
             }
         }
-        throw new AssertionError("no message.snapshot was pushed");
+        throw new AssertionError("no transcript.open was pushed");
     }
 
     private static JsonArray jsonArray(List<JsonObject> entries) {
@@ -470,7 +473,8 @@ public class HistoryLoadPipelineIntegrationTest {
     private List<String> snapshotCalls() {
         List<String> calls = new java.util.ArrayList<>();
         for (String call : sink.calls()) {
-            if (call.startsWith("message.snapshot:") || call.startsWith("message.tail:")) {
+            if (call.startsWith("message.snapshot:") || call.startsWith("transcript.open:")
+                    || call.startsWith("transcript.stage:") || call.startsWith("transcript.pull:")) {
                 calls.add(call);
             }
         }

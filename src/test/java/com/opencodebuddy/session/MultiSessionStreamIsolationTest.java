@@ -53,7 +53,8 @@ public class MultiSessionStreamIsolationTest {
     private static List<String> snapshotCalls(RecordingEventSink sink) {
         List<String> calls = new ArrayList<>();
         for (String call : sink.calls()) {
-            if (call.startsWith("message.snapshot") || call.startsWith("message.tail")) {
+            if (call.startsWith("message.snapshot") || call.startsWith("transcript.open")
+                    || call.startsWith("transcript.stage") || call.startsWith("transcript.pull")) {
                 calls.add(call);
             }
         }
@@ -149,21 +150,21 @@ public class MultiSessionStreamIsolationTest {
             assertFalse("session B produced no snapshot at all", snapshotCalls(sinkB).isEmpty());
             for (String call : snapshotCalls(sinkA)) {
                 assertTrue("A's push carried a foreign session id: " + call,
-                        call.startsWith("message.snapshot:ses_a:["));
+                        (call.startsWith("message.snapshot:ses_a:") || call.startsWith("transcript.open:ses_a:")
+                        || call.startsWith("transcript.stage:ses_a:")));
             }
             for (String call : snapshotCalls(sinkB)) {
                 assertTrue("B's push carried a foreign session id: " + call,
-                        call.startsWith("message.snapshot:ses_b:["));
+                        (call.startsWith("message.snapshot:ses_b:") || call.startsWith("transcript.open:ses_b:")
+                        || call.startsWith("transcript.stage:ses_b:")));
             }
             // 内容也不许串：A 的最后一个快照只有 A 的消息。
             List<String> snapsA = snapshotCalls(sinkA);
-            String lastA = snapsA.get(snapsA.size() - 1);
-            assertTrue("A's snapshot lost its own message: " + lastA, lastA.contains("A2"));
-            assertFalse("A's snapshot contains session B's message: " + lastA, lastA.contains("B1"));
+            assertTrue("A's frames lost A2", snapsA.stream().anyMatch(c -> c.contains("A2")));
+            assertFalse("A's frames contain B1", snapsA.stream().anyMatch(c -> c.contains("B1")));
             List<String> snapsB = snapshotCalls(sinkB);
-            String lastB = snapsB.get(snapsB.size() - 1);
-            assertTrue("B's snapshot lost its own message: " + lastB, lastB.contains("B2"));
-            assertFalse("B's snapshot contains session A's message: " + lastB, lastB.contains("A1"));
+            assertTrue("B's frames lost B2", snapsB.stream().anyMatch(c -> c.contains("B2")));
+            assertFalse("B's frames contain A1", snapsB.stream().anyMatch(c -> c.contains("A1")));
         } finally {
             coalescerA.dispose();
             coalescerB.dispose();
@@ -286,7 +287,9 @@ public class MultiSessionStreamIsolationTest {
 
             com.opencodebuddy.tab.TabEvent snapshot = null;
             for (com.opencodebuddy.tab.TabEvent event : sink.events) {
-                if ("message.snapshot".equals(event.getType())) {
+                if ("message.snapshot".equals(event.getType())
+                        || "transcript.open".equals(event.getType())
+                        || "transcript.stage".equals(event.getType())) {
                     snapshot = event;
                 }
             }
@@ -294,7 +297,7 @@ public class MultiSessionStreamIsolationTest {
             assertEquals("the snapshot must be addressed to its tab", "tab-new", snapshot.getTabId());
             assertNull("no session id may be invented before it is bound", snapshot.getSessionId());
             assertTrue("the snapshot lost its own message",
-                    String.valueOf(snapshot.getPayload().get("messages")).contains("first"));
+                    String.valueOf(snapshot.getPayload()).contains("first"));
         } finally {
             coalescer.dispose();
         }
@@ -316,7 +319,8 @@ public class MultiSessionStreamIsolationTest {
 
             for (String call : sink.calls()) {
                 assertFalse("un-attributable snapshot reached the webview: " + call,
-                        call.startsWith("message.snapshot") || call.startsWith("message.tail"));
+                        call.startsWith("transcript.open") || call.startsWith("transcript.stage")
+                        || call.startsWith("message.snapshot"));
             }
         } finally {
             coalescer.dispose();

@@ -113,7 +113,8 @@ public class StreamMessageCoalescerTabAddressingTest {
 
             assertEquals("the pre-session snapshot must not be dropped", 1, published.size());
             TabEvent event = published.get(0);
-            assertEquals("message.snapshot", event.getType());
+            assertTrue(event.getType().startsWith("transcript.")
+                    || "message.snapshot".equals(event.getType()));
             assertEquals("tab-1", event.getTabId());
             assertTrue("no canonical session id exists yet", event.getSessionId() == null);
         } finally {

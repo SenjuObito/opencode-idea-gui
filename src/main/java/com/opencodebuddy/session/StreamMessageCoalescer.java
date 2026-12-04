@@ -433,10 +433,33 @@ public class StreamMessageCoalescer {
         final String engineEpoch = owner.getEngineEpoch();
         final long tabEpoch = this.tabEpoch;
         if (full) {
-            final String recordsJson = new com.google.gson.Gson().toJson(log.toJson());
+            final java.util.List<com.google.gson.JsonObject> allRecords = log.toJson();
+            final String fullJson = new com.google.gson.Gson().toJson(allRecords);
             final long revision = log.revision();
             final int loadedFrom = log.loadedFrom();
             final boolean hasEarlier = log.hasEarlier();
+            final int chunkSize = 200;
+            if (fullJson.length() > 256_000 && allRecords.size() > chunkSize) {
+                final int total = (allRecords.size() + chunkSize - 1) / chunkSize;
+                for (int i = 0; i < total; i++) {
+                    final int index = i;
+                    final int from = i * chunkSize;
+                    final int to = Math.min(allRecords.size(), from + chunkSize);
+                    final String chunkJson = new com.google.gson.Gson().toJson(allRecords.subList(from, to));
+                    publish("transcript.open", b -> b
+                            .session(targetSession)
+                            .tab(tab)
+                            .field("engineEpoch", engineEpoch)
+                            .field("tabEpoch", tabEpoch)
+                            .field("revision", revision)
+                            .field("loadedFrom", loadedFrom)
+                            .field("hasEarlier", hasEarlier)
+                            .field("chunkIndex", index)
+                            .field("chunkTotal", total)
+                            .field("records", chunkJson));
+                }
+                return;
+            }
             publish("transcript.open", b -> b
                     .session(targetSession)
                     .tab(tab)
@@ -445,7 +468,7 @@ public class StreamMessageCoalescer {
                     .field("revision", revision)
                     .field("loadedFrom", loadedFrom)
                     .field("hasEarlier", hasEarlier)
-                    .field("records", recordsJson));
+                    .field("records", fullJson));
             return;
         }
         TranscriptLog.Pull pull = log.consumePull();

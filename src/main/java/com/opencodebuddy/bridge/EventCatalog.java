@@ -51,7 +51,6 @@ public final class EventCatalog {
         byType.put("thinking.delta", "onThinkingDelta");
         byType.put("thinking.status", "showThinkingStatus");
         byType.put("message.snapshot", "updateMessages");
-        byType.put("message.tail", "updateMessageTail");
         byType.put("message.prepended", "updateMessagesPrepend");
         // Record-level transcript protocol (dual-write during the migration).
         byType.put("transcript.open", "onTranscriptOpen");

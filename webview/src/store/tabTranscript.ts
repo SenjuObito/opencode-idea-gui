@@ -256,33 +256,6 @@ export class TabTranscript {
   }
 
   /**
-   * Replace the tail of the host window.
-   *
-   * <p>`baseIndex` is the window-relative start of the tail. When it lies
-   * inside the current window the prefix is kept; when the window slid past
-   * it, only the older pages survive in front of the tail.</p>
-   */
-  applyTail(messages: ClaudeMessage[], baseIndex: number, live: ClaudeMessage | null = null): void {
-    const windowCount = Math.max(0, this.order.length - this.paged);
-    const tailStart = Number.isSafeInteger(baseIndex) && baseIndex >= 0 ? baseIndex : this.base;
-    // The prefix is complete only while this tab holds the window from global
-    // index 0: then the tail starts inside it and everything before the tail
-    // stays. Otherwise the tail is a new window and only older pages survive.
-    const hasFullPrefix = this.base === 0 && tailStart <= windowCount;
-    const headCount = hasFullPrefix ? this.paged + tailStart : this.paged;
-    const headMessages = this.order
-      .slice(0, headCount)
-      .map((key) => this.byId.get(key))
-      .filter((message): message is ClaudeMessage => Boolean(message));
-
-    this.base = hasFullPrefix ? 0 : tailStart;
-    this.replaceRemote([...headMessages, ...messages]);
-    this.paged = Math.min(this.paged, headMessages.length);
-    this.observeCompaction(messages);
-    this.applyLiveDraft(live);
-  }
-
-  /**
    * Prepend one older page.
    *
    * <p>A page and the transcript overlap at the boundary (the server pages by

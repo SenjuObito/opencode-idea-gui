@@ -27,7 +27,6 @@ interface Window {
   /** A named event: the payload carries the snapshot, the envelope the identity. */
   updateMessages?: (payload: HostEventPayload, env?: HostEventEnvelope) => void;
   /** Replace a long conversation's tail without resending its unchanged prefix. */
-  updateMessageTail?: (payload: HostEventPayload, env?: HostEventEnvelope) => void;
   /** Whether a revert/undo boundary is currently active on the frontend. */
   __hasActiveRevert?: boolean;
 

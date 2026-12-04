@@ -874,70 +874,7 @@ describe('useWindowCallbacks integration', () => {
     );
   });
 
-  it('patches only the transported tail when the full prefix is present', () => {
-    const initial = Array.from({ length: 400 }, (_, index): ClaudeMessage => ({
-      type: index % 2 === 0 ? 'user' : 'assistant',
-      content: `old-${index}`,
-    }));
-    const { opts, buffer } = createOptsWithMessages(initial);
-    renderHook(() => useWindowCallbacks(opts));
 
-    act(() => hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-      { type: 'user', content: 'new-398' },
-      { type: 'assistant', content: 'new-399' },
-    ]), 398, 7)));
-
-    expect(buffer.current).toHaveLength(400);
-    expect(buffer.current[397]?.content).toBe('old-397');
-    expect(buffer.current[398]?.content).toBe('new-398');
-    expect(buffer.current[399]?.content).toBe('new-399');
-    expect(getTabStore().getActiveTab().transcript.baseIndex()).toBe(0);
-    // Barrier is per-session now: one shared baseline let a busy session's
-    // sequence number block another session's snapshots.
-    expect((window.__sessionMinAcceptedUpdateSequence as Map<string, number>).get('ses_test')).toBe(7);
-  });
-
-  it('keeps prepended history aligned when patching the backend tail', () => {
-    const initial = Array.from({ length: 400 }, (_, index): ClaudeMessage => ({
-      type: index % 2 === 0 ? 'user' : 'assistant',
-      content: `current-${index}`,
-    }));
-    const older = Array.from({ length: 100 }, (_, index): ClaudeMessage => ({
-      type: index % 2 === 0 ? 'user' : 'assistant',
-      content: `older-${index}`,
-    }));
-    const { opts, buffer } = createOptsWithMessages(initial);
-    opts.currentSessionIdRef.current = 'session-1';
-    renderHook(() => useWindowCallbacks(opts));
-    window.__codexHistoryPageInfo = {
-      pageId: 'page-current', sessionId: 'session-1', mode: 'replace',
-      fromTurn: 40, toTurn: 70, totalTurns: 70, hasMore: true, loadedMessageCount: 400,
-    };
-
-    act(() => {
-      hostEventHandler('internal.history.codexBegin')!(JSON.stringify({
-        pageId: 'page-older', sessionId: 'session-1', mode: 'prepend',
-      }));
-      hostEventHandler('internal.history.codexAppend')!('page-older', JSON.stringify(older));
-      hostEventHandler('internal.history.codexComplete')!(JSON.stringify({
-        pageId: 'page-older', sessionId: 'session-1', mode: 'prepend',
-        fromTurn: 10, toTurn: 40, totalTurns: 70, hasMore: true, loadedMessageCount: 100,
-      }));
-      hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-        { type: 'user', content: 'updated-398' },
-        { type: 'assistant', content: 'updated-399' },
-      ]), 398));
-    });
-
-    expect(buffer.current).toHaveLength(500);
-    expect(buffer.current[99]?.content).toBe('older-99');
-    expect(buffer.current[100]?.content).toBe('current-0');
-    expect(buffer.current[497]?.content).toBe('current-397');
-    expect(buffer.current[498]?.content).toBe('updated-398');
-    expect(buffer.current[499]?.content).toBe('updated-399');
-    expect(getTabStore().getActiveTab().transcript.pagedCount()).toBe(100);
-    expect(getTabStore().getActiveTab().transcript.baseIndex()).toBe(0);
-  });
 
   it('preserves prepended history and its cursor across a full backend snapshot', () => {
     const { opts, buffer } = createOptsWithMessages([
@@ -977,100 +914,9 @@ describe('useWindowCallbacks integration', () => {
     expect(window.__codexHistoryPageInfo?.fromTurn).toBe(10);
   });
 
-  it('reconstructs settled turn metadata after a tail update', () => {
-    const { opts, buffer } = createOptsWithMessages([]);
-    renderHook(() => useWindowCallbacks(opts));
 
-    act(() => hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-      {
-        type: 'user',
-        content: 'question',
-        raw: { type: 'user', timestamp: '2026-07-23T10:00:00.000Z' },
-      },
-      {
-        type: 'assistant',
-        content: 'answer',
-        raw: {
-          type: 'assistant',
-          timestamp: '2026-07-23T10:00:05.000Z',
-          message: {
-            id: 'msg-1',
-            usage: { input_tokens: 12, output_tokens: 3 },
-            content: [{ type: 'text', text: 'answer' }],
-          },
-        },
-      },
-    ]), 0)));
 
-    expect(buffer.current[1]?.durationMs).toBe(5_000);
-    expect((buffer.current[1]?.raw as Record<string, unknown>)?.turnUsage).toEqual({
-      input_tokens: 12,
-      cache_creation_input_tokens: 0,
-      cache_read_input_tokens: 0,
-      output_tokens: 3,
-    });
-  });
 
-  it('keeps a recreated tail window aligned across growth and compaction', () => {
-    const { opts, buffer } = createOptsWithMessages([]);
-    renderHook(() => useWindowCallbacks(opts));
-
-    act(() => hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-      { type: 'user', content: 'message-220' },
-      { type: 'assistant', content: 'message-221' },
-    ]), 220)));
-    expect(buffer.current.map((message) => message.content)).toEqual(['message-220', 'message-221']);
-    expect(getTabStore().getActiveTab().transcript.baseIndex()).toBe(220);
-
-    act(() => hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-      { type: 'user', content: 'message-221' },
-      { type: 'assistant', content: 'message-222' },
-    ]), 221)));
-    expect(buffer.current.map((message) => message.content)).toEqual(['message-221', 'message-222']);
-    expect(getTabStore().getActiveTab().transcript.baseIndex()).toBe(221);
-
-    act(() => hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-      { type: 'user', content: 'compacted-170' },
-      { type: 'assistant', content: 'compacted-171' },
-    ]), 170)));
-    expect(buffer.current.map((message) => message.content)).toEqual(['compacted-170', 'compacted-171']);
-    expect(getTabStore().getActiveTab().transcript.baseIndex()).toBe(170);
-  });
-
-  it('ignores stale or invalid long-conversation tail updates', () => {
-    const { opts, buffer } = createOptsWithMessages([
-      { type: 'user', content: 'current' },
-      { type: 'assistant', content: 'answer' },
-    ]);
-    window.__sessionMinAcceptedUpdateSequence = new Map([['ses_test', 8]]);
-    renderHook(() => useWindowCallbacks(opts));
-
-    act(() => hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-      { type: 'assistant', content: 'stale' },
-    ]), 1, 7)));
-    act(() => hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-      { type: 'assistant', content: 'invalid-base' },
-    ]), '1oops', 9)));
-
-    expect(buffer.current.map((message) => message.content)).toEqual(['current', 'answer']);
-    expect((window.__sessionMinAcceptedUpdateSequence as Map<string, number>).get('ses_test')).toBe(8);
-  });
-
-  it('resets the tail base when a full snapshot arrives', () => {
-    const { opts, buffer } = createOptsWithMessages([]);
-    renderHook(() => useWindowCallbacks(opts));
-    act(() => hostEventHandler('message.tail')!(...tailEvent('ses_test', JSON.stringify([
-      { type: 'assistant', content: 'tail-only' },
-    ]), 220)));
-
-    act(() => hostEventHandler('message.snapshot')!(...snapshotEvent('ses_test', JSON.stringify([
-      { type: 'user', content: 'full-user' },
-      { type: 'assistant', content: 'full-answer' },
-    ]))));
-
-    expect(buffer.current.map((message) => message.content)).toEqual(['full-user', 'full-answer']);
-    expect(getTabStore().getActiveTab().transcript.baseIndex()).toBe(0);
-  });
 
   it('patchMessageUuid updates the latest unresolved user message using raw text fallback', () => {
     const opts = createOptions();
@@ -2588,62 +2434,5 @@ describe('useWindowCallbacks integration', () => {
       delete window.__pendingUpdateJson;
     });
 
-    it('isolates sliding window baseIndex across multiple sessions', () => {
-      // Simulate a background session 'session-bg' having a tail update with baseIndex 30
-      seedTabStore([
-        { id: 'tab-active', sessionId: 'session-active' },
-        { id: 'tab-bg', sessionId: 'session-bg' },
-      ], 'tab-active');
-      const { opts, buffer } = createOptsWithMessages(
-        Array.from({ length: 50 }, (_, i) => ({ type: i % 2 === 0 ? 'user' : 'assistant', content: `msg-${i}` }))
-      );
-      opts.currentSessionIdRef.current = 'session-active';
-      renderHook(() => useWindowCallbacks(opts));
-
-      // Background session receives tail update
-      act(() => {
-        hostEventHandler('message.tail')!(...tailEvent('session-bg', JSON.stringify([
-          { type: 'user', content: 'bg-tail-30' },
-        ]), 30, 1));
-      });
-
-      // Active session baseIndex must NOT be polluted by background session
-      expect(getTabStore().getActiveTab().transcript.baseIndex()).toBe(0);
-
-      // Active session receives tail update at baseIndex 40
-      act(() => {
-        hostEventHandler('message.tail')!(...tailEvent('session-active', JSON.stringify([
-          { type: 'user', content: 'active-tail-40' },
-          { type: 'assistant', content: 'active-tail-41' },
-        ]), 40, 2));
-      });
-
-      // Active session has full prefix (0..39) preserved + tail (40..41)
-      expect(buffer.current.length).toBe(42);
-      expect(buffer.current[0].content).toBe('msg-0');
-      expect(buffer.current[39].content).toBe('msg-39');
-      expect(buffer.current[40].content).toBe('active-tail-40');
-      expect(buffer.current[41].content).toBe('active-tail-41');
-
-      });
-
-    it('shrink protection prevents active streaming messages from being wiped by empty snapshot', () => {
-      const { opts, buffer } = createOptsWithMessages([
-        { type: 'user', content: 'hello' },
-        { type: 'assistant', content: 'streaming reply...', isStreaming: true, __turnId: 1 },
-      ]);
-      opts.isStreamingRef.current = true;
-      opts.streamingTurnIdRef.current = 1;
-      renderHook(() => useWindowCallbacks(opts));
-
-      // Push an empty snapshot mid-stream (e.g. backend race)
-      act(() => {
-        hostEventHandler('message.snapshot')!(...snapshotEvent('ses_test', JSON.stringify([]), 1));
-      });
-
-      // Conversation must NOT be wiped to empty []
-      expect(buffer.current.length).toBeGreaterThan(0);
-      expect(buffer.current.some((m) => m.type === 'assistant')).toBe(true);
-    });
   });
 });

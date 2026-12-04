@@ -121,34 +121,8 @@ describe('TabTranscript', () => {
     expect(transcript.windowStart()).toBe(8);
   });
 
-  it('replaces only the tail', () => {
-    const transcript = new TabTranscript();
-    transcript.applySnapshot([user('a', 'u1'), assistant('b', 'u2'), assistant('c', 'u3')]);
 
-    transcript.applyTail([assistant('c2', 'u3')], 2);
 
-    expect(contents(transcript.getSnapshot())).toEqual(['a', 'b', 'c2']);
-  });
-
-  it('replaces the whole transcript when the tail is longer than it', () => {
-    const transcript = new TabTranscript();
-    transcript.applySnapshot([user('a', 'u1')]);
-
-    transcript.applyTail([assistant('b', 'u2'), assistant('c', 'u3')], 0);
-
-    expect(contents(transcript.getSnapshot())).toEqual(['b', 'c']);
-  });
-
-  it('keeps the prepended page when a tail arrives', () => {
-    const transcript = new TabTranscript();
-    transcript.applySnapshot([user('a', 'u1'), assistant('b', 'u2')], 0);
-    transcript.prependPage([user('older', 'u0')]);
-
-    transcript.applyTail([assistant('c', 'u3')], 2);
-
-    expect(contents(transcript.getSnapshot())).toEqual(['older', 'a', 'b', 'c']);
-    expect(transcript.baseIndex()).toBe(0);
-  });
 
   it('removes messages by provider id', () => {
     const transcript = new TabTranscript();
@@ -407,57 +381,6 @@ describe('TabTranscript', () => {
       expect(snapshot[2].type).toBe('user');
     });
 
-    it('keeps one assistant row through a long-conversation tail window', () => {
-      const transcript = new TabTranscript();
-      const history: ClaudeMessage[] = [];
-      for (let i = 0; i < 40; i += 1) {
-        history.push(user(`q${i}`, `u${i}`));
-        history.push(assistant(`a${i}`, `a${i}`));
-      }
-      transcript.applySnapshot(history);
-
-      const turnId = 41;
-      transcript.beginAssistant(turnId, false);
-      const live = assistant('live answer', 'live-1');
-      transcript.appendDelta('live answer', turnId);
-
-      // Streaming frame: the draft rides beside the confirmed window. A tail
-      // that omitted it used to make the transcript re-add its own bubble at
-      // settle, which is the reported duplicate.
-      transcript.applyTail(
-        history.slice(-15),
-        history.length - 15,
-        live,
-      );
-      expect(transcript.getSnapshot().filter((message) => message.type === 'assistant')).toHaveLength(41);
-
-      // Settle frame: the same record is now confirmed. The bubble merges into
-      // it instead of becoming a second assistant row.
-      const confirmed = [...history, live];
-      transcript.applyTail(
-        confirmed.slice(-15),
-        confirmed.length - 15,
-        null,
-      );
-      expect(transcript.getSnapshot().filter((message) => message.type === 'assistant')).toHaveLength(41);
-
-      transcript.finalizeStreamingTurn(
-        {
-          turnId,
-          content: 'live answer',
-          backendRaw: live.raw,
-          durationMs: 12,
-          pendingToolResults: [],
-          toolResultTimestamp: '2026-01-01T00:00:02.000Z',
-        },
-        (messages) => messages,
-      );
-
-      const snapshot = transcript.getSnapshot();
-      const replies = snapshot.filter((message) => message.content === 'live answer');
-      expect(replies).toHaveLength(1);
-      expect(replies[0]).toMatchObject({ isStreaming: false, durationMs: 12 });
-    });
 
     it('pairs a bubble that never saw a live frame with its confirmed copy', () => {
       const transcript = new TabTranscript();

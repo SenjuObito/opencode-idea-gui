@@ -39,8 +39,6 @@ public class StreamMessageCoalescer {
     private static final int MEDIUM_INTERVAL_MS = 500;             // 100-200KB
     private static final int LARGE_INTERVAL_MS = 2_000;            // 200-500KB
     private static final int XLARGE_INTERVAL_MS = 5_000;           // >500KB
-    static final int LONG_CONVERSATION_THRESHOLD = 30;
-    static final int LONG_CONVERSATION_TAIL_SIZE = 15;
 
     // During streaming, delta channel (onContentDelta/onThinkingDelta) provides
     // real-time character-by-character updates.  updateMessages carries authoritative
@@ -79,7 +77,6 @@ public class StreamMessageCoalescer {
     private volatile long lastPushedSequence = 0L;
     private volatile List<OpencodeSession.Message> pendingMessages = null;
     private volatile List<OpencodeSession.Message> lastSnapshot = null;
-    private volatile List<OpencodeSession.Message> lastDeliveredSnapshot = null;
 
     private final JsCallbackTarget callbackTarget;
     /** Where the coalescer's named events go. */
@@ -117,11 +114,8 @@ public class StreamMessageCoalescer {
         default void onStreamEnded() {}
     }
 
-    record MessageTransport(
-            List<OpencodeSession.Message> messages,
-            int baseIndex,
-            boolean tailUpdate
-    ) {}
+    /** The confirmed window as it is sent: the whole list, never a suffix. */
+    record MessageTransport(List<OpencodeSession.Message> messages) {}
 
     public StreamMessageCoalescer(TabEventSink eventSink, JsCallbackTarget callbackTarget) {
         this(null, null, eventSink, callbackTarget);
@@ -278,7 +272,6 @@ public class StreamMessageCoalescer {
             updateScheduled = false;
             pendingMessages = null;
             lastSnapshot = null;
-            lastDeliveredSnapshot = null;
             lastUpdateAtMs = 0L;
             lastPayloadChars = 0;
             // Raise the ordering floor as well: frames still in flight from the previous
@@ -475,11 +468,7 @@ public class StreamMessageCoalescer {
             long sequence,
             LongConsumer afterSendOnEdt
     ) {        // Keep the snapshot for potential re-flush after webview reload/recreate.
-        // Only a snapshot actually dispatched to the WebView can prove whether
-        // the omitted prefix is stable enough for an indexed tail update.
-        final List<OpencodeSession.Message> deliveredSnapshot;
         synchronized (lock) {
-            deliveredSnapshot = lastDeliveredSnapshot;
             lastSnapshot = messages;
         }
 
@@ -492,10 +481,8 @@ public class StreamMessageCoalescer {
         final List<OpencodeSession.Message> confirmed = window.confirmed();
         final OpencodeSession.Message live = window.live();
 
-        MessageTransport transport = selectMessageTransport(confirmed, deliveredSnapshot);
-        final boolean tailUpdate = transport.tailUpdate();
-        final int tailBaseIndex = transport.baseIndex();
-        final List<OpencodeSession.Message> transportMessages = transport.messages();
+        final List<OpencodeSession.Message> transportMessages =
+                selectMessageTransport(confirmed).messages();
 
         ApplicationManager.getApplication().executeOnPooledThread(() -> {
             final int payloadChars;
@@ -517,7 +504,6 @@ public class StreamMessageCoalescer {
                             + ", messages=" + messages.size()
                             + ", transportedMessages=" + transportMessages.size()
                             + ", live=" + (live != null)
-                            + ", tailBaseIndex=" + tailBaseIndex
                             + ", buildMs=" + payloadBuildMs
                             + ", sequence=" + sequence);
                 } else if (LOG.isDebugEnabled()) {
@@ -604,31 +590,12 @@ public class StreamMessageCoalescer {
                         }
                         return;
                     }
-                    if (tailUpdate) {
-                        publish("message.tail", b -> b
-                                .session(targetSession)
-                                .tab(tabId)
-                                .field("messages", messagesJson)
-                                .json("live", liveJson)
-                                .field("baseIndex", tailBaseIndex)
-                                .field("sequence", pushSequence));
-                    } else {
-                        publish("message.snapshot", b -> b
-                                .session(targetSession)
-                                .tab(tabId)
-                                .field("messages", messagesJson)
-                                .json("live", liveJson)
-                                .field("sequence", pushSequence));
-                    }
-                    synchronized (lock) {
-                        // Unconditional: this frame reached the webview, so it becomes the
-                        // prefix baseline for tail transport. Gating this on
-                        // `pushSequence == updateSequence` froze the baseline for as long as
-                        // newer data stayed queued, so hasSamePrefix never matched, tail
-                        // updates never engaged on long conversations, and every push kept
-                        // paying full-payload serialization cost.
-                        lastDeliveredSnapshot = confirmed;
-                    }
+                    publish("message.snapshot", b -> b
+                            .session(targetSession)
+                            .tab(tabId)
+                            .field("messages", messagesJson)
+                            .json("live", liveJson)
+                            .field("sequence", pushSequence));
                     String usageSessionId = targetSession;
                     if (usageSessionId == null && owner != null) {
                         usageSessionId = owner.getSessionId();
@@ -656,33 +623,8 @@ public class StreamMessageCoalescer {
         });
     }
 
-    static MessageTransport selectMessageTransport(List<OpencodeSession.Message> messages,
-                                                    List<OpencodeSession.Message> previousMessages) {
-        boolean longConversation = messages.size() > LONG_CONVERSATION_THRESHOLD;
-        int candidateBaseIndex = longConversation
-                ? Math.max(0, messages.size() - LONG_CONVERSATION_TAIL_SIZE) : 0;
-        boolean stablePrefix = previousMessages != null
-                && (messages.size() >= previousMessages.size()
-                && hasSamePrefix(previousMessages, messages, candidateBaseIndex));
-        boolean tailUpdate = longConversation && stablePrefix;
-        int baseIndex = tailUpdate ? candidateBaseIndex : 0;
-        List<OpencodeSession.Message> transportMessages = tailUpdate
-                ? List.copyOf(messages.subList(baseIndex, messages.size())) : messages;
-        return new MessageTransport(transportMessages, baseIndex, tailUpdate);
-    }
-
-    private static boolean hasSamePrefix(List<OpencodeSession.Message> previousMessages,
-                                         List<OpencodeSession.Message> messages,
-                                         int prefixLength) {
-        if (previousMessages.size() < prefixLength) {
-            return false;
-        }
-        for (int i = 0; i < prefixLength; i++) {
-            if (previousMessages.get(i) != messages.get(i)) {
-                return false;
-            }
-        }
-        return true;
+    static MessageTransport selectMessageTransport(List<OpencodeSession.Message> messages) {
+        return new MessageTransport(messages);
     }
 
     // ===== Streaming heartbeat =====

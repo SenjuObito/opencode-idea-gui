@@ -35,7 +35,6 @@ export const SEMANTIC_HANDLERS: Record<string, string> = {
   'thinking.delta': 'onThinkingDelta',
   'thinking.status': 'showThinkingStatus',
   'message.snapshot': 'updateMessages',
-  'message.tail': 'updateMessageTail',
   'message.prepended': 'updateMessagesPrepend',
   // Record-level transcript protocol (dual-write during the migration).
   'transcript.open': 'onTranscriptOpen',

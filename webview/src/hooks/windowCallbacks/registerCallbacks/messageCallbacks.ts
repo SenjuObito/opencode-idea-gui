@@ -161,26 +161,6 @@ export function registerMessageCallbacks(
     })
   );
 
-  /** Append a tail page to a tab. */
-  const writeTailToTab = (
-    tabId: string,
-    json: string,
-    baseIndexArg?: string | number | null,
-    live: ClaudeMessage | null = null,
-  ): boolean => (
-    getTabStore().mutateTranscript(tabId, (transcript) => {
-      try {
-        const raw = JSON.parse(json) as unknown;
-        if (!Array.isArray(raw)) return;
-        const base = typeof baseIndexArg === 'number' ? baseIndexArg : Number(baseIndexArg);
-        transcript.applyTail(raw as ClaudeMessage[], Number.isSafeInteger(base) ? base : 0, live);
-        transcript.consumeCompactionBoundary();
-      } catch (error) {
-        console.error('[MultiSession] Failed to parse background updateMessageTail', error);
-      }
-    })
-  );
-
   /**
    * Is this frame held back by a session switch in the tab it addresses?
    *
@@ -300,86 +280,6 @@ export function registerMessageCallbacks(
       refreshRestoredHistoryIfPending(backendMessages.length);
     } catch (error) {
       console.error('[Frontend] Failed to parse messages:', error);
-    }
-  };
-
-  const processMessageTail = (
-    json: string,
-    baseIndexArg: string | number,
-    sequenceArg?: string | number,
-    targetSessionId?: string | null,
-    targetTabId?: string | null,
-    live: ClaudeMessage | null = null,
-  ) => {
-    const effectiveSessionId = targetSessionId ?? null;
-    const tabStore = getTabStore();
-    const addressTabId = targetTabId ?? owningTabIdForSession(targetSessionId);
-    if (isBlockedByTabTransition(effectiveSessionId, addressTabId)) return;
-    // Same deferred-frame rule as processUpdateMessages: write the owning tab,
-    // never the active view, and drop only when no tab claims the frame.
-    if (tabStore.size() > 0 && !addressTabId) {
-      cardDebugLog('[processMessageTail] dropped: no tab owns', targetSessionId ?? targetTabId);
-      return;
-    }
-    if (addressTabId && !tabStore.isActiveTab(addressTabId)) {
-      writeTailToTab(addressTabId, json, baseIndexArg, live);
-      return;
-    }
-    const sequence = parseSequence(sequenceArg);
-    const minAcceptedSequence = getMinAcceptedSequence(effectiveSessionId);
-    if (sequence != null && sequence < minAcceptedSequence) return;
-
-    if (isStreamingRef.current && window.__lastStreamActivityAt !== undefined) {
-      window.__lastStreamActivityAt = Date.now();
-    }
-
-    const baseIndex = typeof baseIndexArg === 'number'
-      ? baseIndexArg
-      : Number(baseIndexArg);
-    if (!Number.isSafeInteger(baseIndex) || baseIndex < 0) return;
-
-    try {
-      const tail = JSON.parse(json) as ClaudeMessage[];
-      if (!Array.isArray(tail)) return;
-      if (sequence != null) {
-        advanceMinAcceptedSequence(effectiveSessionId, sequence);
-      }
-      if (live) {
-        window.__pendingLiveDraftJson = JSON.stringify(live);
-      }
-
-      getTabStore().mutateActiveTranscript((transcript) => {
-        transcript.applyTail(tail, baseIndex, live);
-        if (transcript.consumeCompactionBoundary()) {
-          streamingContentRef.current = '';
-          streamingThinkingRef.current = '';
-          streamingMessageIndexRef.current = -1;
-        }
-        // Turn footers (duration, usage) are derived from the tail's records;
-        // while a turn is still streaming its footer is left for the settle path.
-        transcript.rebuildMetadata((messages) => reconstructTurnMetadata(
-          messages,
-          { skipTrailingTurn: isStreamingRef.current },
-        ));
-        if (!isStreamingRef.current) return;
-        const currentTurnId = streamingTurnIdRef.current;
-        const index = transcript.patchAssistant(currentTurnId, (message) => {
-          const backendContent = typeof message.content === 'string' ? message.content : '';
-          if (streamingContentRef.current && streamingContentRef.current.length >= backendContent.length) {
-            return patchAssistantForStreaming({
-              ...message,
-              content: streamingContentRef.current,
-              isStreaming: true,
-              __turnId: currentTurnId,
-            });
-          }
-          if (backendContent) streamingContentRef.current = backendContent;
-          return { ...message, isStreaming: true, __turnId: currentTurnId };
-        });
-        if (index >= 0) streamingMessageIndexRef.current = index;
-      });
-    } catch (error) {
-      console.error('[Frontend] Failed to parse message tail:', error);
     }
   };
 
@@ -521,34 +421,6 @@ export function registerMessageCallbacks(
     cancelPendingUpdateMessages();
   };
   window.__flushPendingUpdateMessages = flushPendingUpdateMessages;
-
-  const updateMessageTail = (payload: HostEventPayload | undefined, env?: HostEventEnvelope) => {
-    const targetSessionId: string | null = env?.sessionId ?? null;
-    const targetTabId: string | null = env?.tabId ?? null;
-    const json = String(payload?.messages ?? '[]');
-    const baseIndexArg = payload?.baseIndex as string | number;
-    const sequenceArg = payload?.sequence as string | number | undefined;
-    const live = parseLiveDraft(payload);
-
-    const tabStore = getTabStore();
-    const hasTabs = tabStore.size() > 0;
-    // Tab first: the host names the tab on every tail frame, and that name is
-    // valid before the session id is bound.
-    const addressTabId = targetTabId ?? owningTabIdForSession(targetSessionId);
-    if (hasTabs && addressTabId && !tabStore.isActiveTab(addressTabId)) {
-      writeTailToTab(addressTabId, json, baseIndexArg, live);
-      return;
-    }
-    if (hasTabs && !addressTabId) {
-      cardDebugLog('[updateMessageTail] dropped: no tab owns', targetSessionId ?? targetTabId);
-      return;
-    }
-    if (live) {
-      window.__pendingLiveDraftJson = JSON.stringify(live);
-    }
-
-    processMessageTail(json, baseIndexArg, sequenceArg, targetSessionId, targetTabId, live);
-  };
 
   // ── 历史分页：服务端还有更早的页 ─────────────────────────────────────
   // 两条事件都属于某个 tab：`history.window` 是本 tab 读回了多少历史，
@@ -1203,7 +1075,6 @@ export function registerMessageCallbacks(
     'session.loading': showLoading,
     'session.summary': showSummary,
     'thinking.status': showThinkingStatus,
-    'message.tail': updateMessageTail,
     'message.snapshot': updateMessages,
     'message.prepended': updateMessagesPrepend,
     'history.window': updateHistoryWindow,

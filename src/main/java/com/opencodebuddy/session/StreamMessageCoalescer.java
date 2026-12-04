@@ -1,6 +1,7 @@
 package com.opencodebuddy.session;
 
 import com.opencodebuddy.handler.core.HandlerContext;
+import com.opencodebuddy.transcript.TranscriptLog;
 import com.opencodebuddy.util.MessageJsonConverter;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
@@ -409,12 +410,71 @@ public class StreamMessageCoalescer {
         }, delayMs);
     }
 
+    /**
+     * Dual-write the record-level transcript beside the legacy snapshot.
+     *
+     * <p>`transcript.open` replaces a view's document; `transcript.stage` folds
+     * one drain of facts into it. A view that has a strictly older revision
+     * applies the stage; a view that has none (or an older epoch) asks for an
+     * open. There is no "assume the client has it" path.</p>
+     */
+    private void publishTranscript(OpencodeSession owner, String targetSession) {
+        if (owner == null) {
+            return;
+        }
+        TranscriptLog log = owner.getTranscriptLog();
+        if (log == null) {
+            return;
+        }
+        boolean full = log.consumeFullReload();
+        TranscriptLog.Changes changes = log.drainChanges();
+        final String tab = tabId;
+        if (full) {
+            final String recordsJson = new com.google.gson.Gson().toJson(log.toJson());
+            final long revision = log.revision();
+            final int loadedFrom = log.loadedFrom();
+            final boolean hasEarlier = log.hasEarlier();
+            publish("transcript.open", b -> b
+                    .session(targetSession)
+                    .tab(tab)
+                    .field("revision", revision)
+                    .field("loadedFrom", loadedFrom)
+                    .field("hasEarlier", hasEarlier)
+                    .field("records", recordsJson));
+            return;
+        }
+        if (changes.isEmpty()) {
+            return;
+        }
+        com.google.gson.JsonArray ops = new com.google.gson.JsonArray();
+        for (com.google.gson.JsonObject record : changes.upserts()) {
+            com.google.gson.JsonObject op = new com.google.gson.JsonObject();
+            op.addProperty("op", "upsert");
+            op.add("record", record);
+            ops.add(op);
+        }
+        for (String id : changes.removed()) {
+            com.google.gson.JsonObject op = new com.google.gson.JsonObject();
+            op.addProperty("op", "drop");
+            op.addProperty("id", id);
+            ops.add(op);
+        }
+        final String opsJson = new com.google.gson.Gson().toJson(ops);
+        final long revision = changes.revision();
+        final long baseRevision = changes.baseRevision();
+        publish("transcript.stage", b -> b
+                .session(targetSession)
+                .tab(tab)
+                .field("baseRevision", baseRevision)
+                .field("revision", revision)
+                .field("ops", opsJson));
+    }
+
     private void sendToWebView(
             List<OpencodeSession.Message> messages,
             long sequence,
             LongConsumer afterSendOnEdt
-    ) {
-        // Keep the snapshot for potential re-flush after webview reload/recreate.
+    ) {        // Keep the snapshot for potential re-flush after webview reload/recreate.
         // Only a snapshot actually dispatched to the WebView can prove whether
         // the omitted prefix is stable enough for an indexed tail update.
         final List<OpencodeSession.Message> deliveredSnapshot;
@@ -580,6 +640,10 @@ public class StreamMessageCoalescer {
                             owner != null ? owner.getModel() : null,
                             callbackTarget.getHandlerContext()
                     );
+                    // Dual-write the record-level transcript beside the legacy
+                    // snapshot/tail. The view keeps both during the migration;
+                    // `open` resets a view, `stage` folds one drain of facts.
+                    publishTranscript(owner, targetSession);
                 } catch (Exception e) {
                     LOG.warn("Failed to push updateMessages to webview (payload chars="
                             + messagesJson.length() + "): " + e.getMessage(), e);

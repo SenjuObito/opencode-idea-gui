@@ -875,7 +875,16 @@ public class DaemonBridge {
 
             // --- Data plane: the session owns the content ---
             if (obj.has("line") && !obj.get("line").isJsonNull()) {
-                deliverDataLine(session, id, obj.get("line").getAsString(), context);
+                // `turn` and `seq` are part of the wire contract; dropping them
+                // forced the host to re-invent a turn id and a sequence, then
+                // guess whether frames were missing. Pass them through.
+                deliverDataLine(
+                        session,
+                        id,
+                        obj.get("line").getAsString(),
+                        optLong(obj, "turn"),
+                        optLong(obj, "seq"),
+                        context);
                 return;
             }
 
@@ -922,7 +931,7 @@ public class DaemonBridge {
      * crossed.</p>
      */
     private void deliverDataLine(
-            String session, String id, String line, DaemonGenerationContext context) {
+            String session, String id, String line, Long turnId, Long seq, DaemonGenerationContext context) {
         if (session != null) {
             SessionLineSink sink = sessionSinks.get(session);
             if (sink != null) {
@@ -938,7 +947,7 @@ public class DaemonBridge {
                         pending.bindSession(session);
                     }
                 }
-                deliver(sink, line);
+                deliver(sink, line, turnId, seq);
                 return;
             }
             PendingSend pending = pendingSendBySession.get(session);
@@ -974,9 +983,9 @@ public class DaemonBridge {
         bufferOrphanLine(session, line);
     }
 
-    private void deliver(SessionLineSink sink, String line) {
+    private void deliver(SessionLineSink sink, String line, Long turnId, Long seq) {
         try {
-            sink.onLine(line);
+            sink.onEnvelope(line, turnId, seq);
         } catch (Exception e) {
             LOG.warn("[DaemonBridge] Session sink failed on line: " + e.getMessage(), e);
         }
@@ -995,6 +1004,19 @@ public class DaemonBridge {
      */
     public interface SessionLineSink {
         void onLine(String line);
+
+        /**
+         * One data line with its envelope identity.
+         *
+         * <p>The daemon already stamps every line with the turn and the
+         * session's monotonic sequence. Handing them to the sink lets the
+         * ledger detect a gap instead of inferring one, and lets it attribute
+         * a fact to the turn the engine itself named. Sinks that do not care
+         * keep the old entry point.</p>
+         */
+        default void onEnvelope(String line, Long turnId, Long seq) {
+            onLine(line);
+        }
 
         default void onStderr(String text) {
         }
@@ -1038,7 +1060,10 @@ public class DaemonBridge {
         LOG.info("[DaemonBridge] Delivering " + lines.size()
                 + " buffered line(s) to session " + sessionId);
         for (String line : lines) {
-            deliver(sink, line);
+            // Orphan buffer holds lines only; envelope identity is unknown for
+            // them (they predate the sink). Delivered as "no identity" rather
+            // than inventing one.
+            deliver(sink, line, null, null);
         }
     }
 
@@ -1364,6 +1389,22 @@ public class DaemonBridge {
             return fallback;
         }
         return element.getAsString();
+    }
+
+    /** Numeric envelope field, or null when absent/malformed. */
+    private static Long optLong(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key)) {
+            return null;
+        }
+        JsonElement element = obj.get(key);
+        if (element == null || element.isJsonNull() || !element.isJsonPrimitive()) {
+            return null;
+        }
+        try {
+            return element.getAsLong();
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     // =========================================================================

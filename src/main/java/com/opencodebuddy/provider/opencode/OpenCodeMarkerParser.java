@@ -52,6 +52,28 @@ public final class OpenCodeMarkerParser {
             return;
         }
 
+        // ── Record-level facts (transcript protocol v1) ──────────────────────
+        //
+        // These carry the engine's own identity. They are the facts the tab
+        // ledger is built from; the legacy markers below stay for the
+        // migration window and for consumers that have not switched yet.
+        if (line.startsWith("[RECORD_REMOVED]")) {
+            callback.onMessage("record_removed", stripSeparator(line, "[RECORD_REMOVED]").trim());
+            return;
+        }
+        if (line.startsWith("[RECORD]")) {
+            callback.onMessage("record", stripSeparator(line, "[RECORD]").trim());
+            return;
+        }
+        if (line.startsWith("[PART_DELTA]")) {
+            callback.onMessage("part_delta", stripSeparator(line, "[PART_DELTA]").trim());
+            return;
+        }
+        if (line.startsWith("[PART]")) {
+            callback.onMessage("part", stripSeparator(line, "[PART]").trim());
+            return;
+        }
+
         if (line.startsWith("[SEND_ERROR]")) {
             // Suppress SEND_ERROR for user-initiated aborts so the UI does not
             // show an error toast; the abort path completes gracefully.

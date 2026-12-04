@@ -49,6 +49,13 @@ public final class TabStreamRouter implements DaemonBridge.SessionLineSink {
     private final SDKResult scratchResult = new SDKResult();
     private final OpenCodeMarkerParser.StreamContext streamContext =
             new OpenCodeMarkerParser.StreamContext();
+    /**
+     * The tab's shadow ledger. Fed by the record-level facts on the same line
+     * stream as the legacy handler, so the difference report compares two views
+     * of identical input. It never drives the UI during this phase.
+     */
+    private final com.opencodebuddy.transcript.TranscriptLog transcriptLog =
+            new com.opencodebuddy.transcript.TranscriptLog();
 
     /**
      * The two outputs this tab owns. The router is the single owner so a tab
@@ -59,7 +66,12 @@ public final class TabStreamRouter implements DaemonBridge.SessionLineSink {
     private volatile StreamMessageCoalescer coalescer;
 
     public TabStreamRouter(SessionState state, CallbackHandler callbackHandler) {
-        this.messageHandler = new OpenCodeMessageHandler(state, callbackHandler);
+        this.messageHandler = new OpenCodeMessageHandler(state, callbackHandler, transcriptLog);
+    }
+
+    /** The tab's transcript ledger (shadow owner during the migration). */
+    public com.opencodebuddy.transcript.TranscriptLog getTranscriptLog() {
+        return transcriptLog;
     }
 
     /** Attach the tab's renderer-facing outputs. */
@@ -91,6 +103,14 @@ public final class TabStreamRouter implements DaemonBridge.SessionLineSink {
      */
     public OpenCodeMessageHandler getMessageCallback() {
         return messageHandler;
+    }
+
+    @Override
+    public void onEnvelope(String line, Long turnId, Long seq) {
+        // Envelope identity is observed before parsing so every fact of this
+        // line is attributed to the turn the engine named.
+        messageHandler.setStreamIdentity(turnId, seq);
+        onLine(line);
     }
 
     @Override

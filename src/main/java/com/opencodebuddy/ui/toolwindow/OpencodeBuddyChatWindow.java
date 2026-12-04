@@ -372,6 +372,10 @@ public class OpencodeBuddyChatWindow {
             }
         });
         tabCommandRouter.register("tab.close", command -> closeSession(command.tabId().value()));
+        // The view is behind: give it a full copy from the host's ledger.
+        // Never re-read the engine here — the ledger is the authority.
+        tabCommandRouter.register("transcript.request", command ->
+                republishTranscript(command.tabId().value()));
         tabCommandRouter.register("tab.title.set", command -> {
             TabRecord record = tabRegistry.get(command.tabId());
             String title = command.string("title");
@@ -2475,6 +2479,47 @@ public class OpencodeBuddyChatWindow {
         if (handlerContext != null) {
             handlerContext.setSession(next);
         }
+    }
+
+    /**
+     * Push a tab's transcript ledger as a full document.
+     *
+     * <p>The answer to {@code transcript.request}. The source is the host's
+     * ledger, so a view that reloaded or fell behind is restored without an
+     * engine read and without a lossy page.</p>
+     */
+    private void republishTranscript(String tabIdStr) {
+        if (tabIdStr == null || tabIdStr.isBlank()) {
+            return;
+        }
+        TabRecord record;
+        try {
+            record = tabRegistry.get(TabId.of(tabIdStr));
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        if (record == null || record.isClosed()) {
+            return;
+        }
+        OpencodeSession session = record.getSession();
+        if (session == null) {
+            return;
+        }
+        com.opencodebuddy.transcript.TranscriptLog log = session.getTranscriptLog();
+        if (log == null) {
+            return;
+        }
+        // A full copy supersedes whatever stage was pending.
+        log.drainChanges();
+        String recordsJson = new com.google.gson.Gson().toJson(log.toJson());
+        publishTabEvent(com.opencodebuddy.tab.TabEvent.of("transcript.open")
+                .tab(tabIdStr)
+                .session(session.getSessionId())
+                .field("revision", log.revision())
+                .field("loadedFrom", log.loadedFrom())
+                .field("hasEarlier", log.hasEarlier())
+                .field("records", recordsJson)
+                .build());
     }
 
     /**

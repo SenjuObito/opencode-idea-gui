@@ -5,12 +5,19 @@ import com.opencodebuddy.permission.PermissionRequest;
 import com.opencodebuddy.provider.common.MessageCallback;
 import com.opencodebuddy.provider.common.SDKResult;
 import com.opencodebuddy.session.OpencodeSession.Message;
+import com.opencodebuddy.transcript.TranscriptLog;
+import com.opencodebuddy.transcript.TranscriptRecord;
 import com.opencodebuddy.util.UsageCostCalculator;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.diagnostic.Logger;
 
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * OpenCode message callback handler.
@@ -28,6 +35,12 @@ public class OpenCodeMessageHandler implements MessageCallback {
     private final SessionState state;
     private final CallbackHandler callbackHandler;
     private final MessageMerger messageMerger = new MessageMerger();
+    /**
+     * Shadow ledger fed by the record-level facts. It runs beside the legacy
+     * state and never drives the UI; its only consumer is the difference
+     * report at turn end (migration step 2).
+     */
+    private final TranscriptLog transcriptLog;
 
     /** Content accumulator for the current assistant message. */
     private final StringBuilder assistantContent = new StringBuilder();
@@ -47,9 +60,25 @@ public class OpenCodeMessageHandler implements MessageCallback {
     private boolean isStreaming = false;
     private boolean streamEndedThisTurn = false;
 
+    /** Engine-provided turn id of the newest delivered line. */
+    private volatile long engineTurnId = -1L;
+    /** Engine-provided sequence of the newest delivered line, for observation. */
+    private volatile long lastEngineSeq = -1L;
+    /** Count of skipped sequence numbers seen so far (diagnostic only). */
+    private volatile long sequenceGapCount = 0L;
+
     public OpenCodeMessageHandler(SessionState state, CallbackHandler callbackHandler) {
+        this(state, callbackHandler, null);
+    }
+
+    public OpenCodeMessageHandler(
+            SessionState state,
+            CallbackHandler callbackHandler,
+            com.opencodebuddy.transcript.TranscriptLog transcriptLog
+    ) {
         this.state = state;
         this.callbackHandler = callbackHandler;
+        this.transcriptLog = transcriptLog;
     }
 
     @Override
@@ -58,6 +87,13 @@ public class OpenCodeMessageHandler implements MessageCallback {
                 + ", content length=" + (content != null ? content.length() : 0));
 
         switch (type) {
+            // Record-level facts (transcript protocol v1). The ledger consumes
+            // these; the legacy handlers below still own the current UI path
+            // until the shadow phase is over.
+            case "record" -> handleRecord(content);
+            case "part" -> handlePart(content);
+            case "part_delta" -> handlePartDelta(content);
+            case "record_removed" -> handleRecordRemoved(content);
             case "assistant" -> handleAssistantMessage(content);
             case "user" -> handleUserMessage(content);
             case "session_id" -> handleSessionId(content);
@@ -227,6 +263,193 @@ public class OpenCodeMessageHandler implements MessageCallback {
 
         resetStreamingAccumulator();
         callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+    }
+
+    // ===== Record-level facts (transcript ledger) =====
+
+    /**
+     * Envelope identity of the line being delivered.
+     *
+     * <p>Observed only for now: a gap is logged, never acted on. The ledger
+     * rebuild decision belongs to the sync layer, and inferring a gap from a
+     * counter during the shadow phase would be exactly the kind of guess this
+     * contract removes.</p>
+     */
+    public void setStreamIdentity(Long turnId, Long seq) {
+        if (turnId != null && turnId > 0) {
+            engineTurnId = turnId;
+        }
+        if (seq == null || seq < 0) {
+            return;
+        }
+        long previous = lastEngineSeq;
+        if (previous >= 0 && seq > previous + 1) {
+            sequenceGapCount += seq - previous - 1;
+            LOG.debug("[Transcript] engine sequence advanced " + previous + " -> " + seq);
+        } else if (previous >= 0 && seq <= previous) {
+            LOG.debug("[Transcript] engine sequence repeated " + previous + " -> " + seq);
+        }
+        lastEngineSeq = seq;
+    }
+
+    public long engineTurnId() {
+        return engineTurnId;
+    }
+
+    public long sequenceGapCount() {
+        return sequenceGapCount;
+    }
+
+    private void handleRecord(String jsonContent) {
+        if (transcriptLog == null || jsonContent == null || jsonContent.isBlank()) {
+            return;
+        }
+        try {
+            JsonObject payload = com.google.gson.JsonParser.parseString(jsonContent.trim()).getAsJsonObject();
+            JsonObject record = payload.has("record") && payload.get("record").isJsonObject()
+                    ? payload.getAsJsonObject("record") : null;
+            if (record == null) {
+                return;
+            }
+            transcriptLog.upsert(record);
+        } catch (Exception e) {
+            LOG.debug("[Transcript] malformed record fact: " + e.getMessage());
+        }
+    }
+
+    private void handlePart(String jsonContent) {
+        if (transcriptLog == null || jsonContent == null || jsonContent.isBlank()) {
+            return;
+        }
+        try {
+            JsonObject payload = com.google.gson.JsonParser.parseString(jsonContent.trim()).getAsJsonObject();
+            JsonObject part = payload.has("part") && payload.get("part").isJsonObject()
+                    ? payload.getAsJsonObject("part") : null;
+            if (part == null) {
+                return;
+            }
+            String owner = stringOrNull(payload, "messageID");
+            if (owner == null) {
+                owner = stringOrNull(part, "messageID");
+            }
+            if (owner == null) {
+                return;
+            }
+            transcriptLog.mergePart(owner, part);
+        } catch (Exception e) {
+            LOG.debug("[Transcript] malformed part fact: " + e.getMessage());
+        }
+    }
+
+    private void handlePartDelta(String jsonContent) {
+        if (transcriptLog == null || jsonContent == null || jsonContent.isBlank()) {
+            return;
+        }
+        try {
+            JsonObject payload = com.google.gson.JsonParser.parseString(jsonContent.trim()).getAsJsonObject();
+            String messageID = stringOrNull(payload, "messageID");
+            if (messageID == null || messageID.isBlank()) {
+                return;
+            }
+            String partID = stringOrNull(payload, "partID");
+            String kind = stringOrNull(payload, "kind");
+            String text = stringOrNull(payload, "text");
+            if (text == null || text.isEmpty()) {
+                return;
+            }
+            transcriptLog.appendDelta(messageID, partID, kind != null ? kind : "text", text);
+        } catch (Exception e) {
+            LOG.debug("[Transcript] malformed part delta fact: " + e.getMessage());
+        }
+    }
+
+    private void handleRecordRemoved(String jsonContent) {
+        if (transcriptLog == null || jsonContent == null || jsonContent.isBlank()) {
+            return;
+        }
+        try {
+            JsonObject payload = com.google.gson.JsonParser.parseString(jsonContent.trim()).getAsJsonObject();
+            if (!payload.has("messageIDs") || !payload.get("messageIDs").isJsonArray()) {
+                return;
+            }
+            JsonArray ids = payload.getAsJsonArray("messageIDs");
+            Set<String> removed = new LinkedHashSet<>();
+            for (JsonElement element : ids) {
+                if (element.isJsonPrimitive()) {
+                    removed.add(element.getAsString());
+                }
+            }
+            transcriptLog.remove(removed);
+        } catch (Exception e) {
+            LOG.debug("[Transcript] malformed removal fact: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Shadow comparison: the ledger against the legacy list, keyed by the
+     * engine's own message id.
+     *
+     * <p>Legacy tool results are synthetic user rows with no engine id, so they
+     * are excluded here on purpose — the point is to compare engine messages,
+     * not display rows.</p>
+     */
+    private void reportTranscriptDiff() {
+        if (transcriptLog == null) {
+            return;
+        }
+        try {
+            Set<String> legacyIds = legacyEngineIds(state.getMessages());
+            TranscriptLog.Diff diff = transcriptLog.compareIds(legacyIds);
+            if (diff.isClean()) {
+                LOG.debug("[TranscriptDiff] clean: " + diff.describe());
+            } else {
+                LOG.info("[TranscriptDiff] " + diff.describe()
+                        + ", missingInLegacy=" + firstFew(diff.missingInLegacy())
+                        + ", extraInLegacy=" + firstFew(diff.extraInLegacy())
+                        + ", orphanHeaders=" + firstFew(diff.orphans()));
+            }
+        } catch (Exception e) {
+            LOG.debug("[TranscriptDiff] comparison failed: " + e.getMessage());
+        }
+    }
+
+    private static Set<String> legacyEngineIds(List<Message> messages) {
+        Set<String> ids = new LinkedHashSet<>();
+        if (messages == null) {
+            return ids;
+        }
+        for (Message message : messages) {
+            if (message == null || message.raw == null) {
+                continue;
+            }
+            String id = stringOrNull(message.raw, "id");
+            if (id == null || id.isBlank()) {
+                id = stringOrNull(message.raw, "uuid");
+            }
+            if (id != null && !id.isBlank()) {
+                ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    private static String firstFew(Set<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return "[]";
+        }
+        StringBuilder out = new StringBuilder("[");
+        int count = 0;
+        for (String id : ids) {
+            if (count > 0) {
+                out.append(", ");
+            }
+            out.append(id);
+            if (++count >= 5) {
+                out.append(", …");
+                break;
+            }
+        }
+        return out.append("]").toString();
     }
 
     // ===== Message events =====
@@ -564,6 +787,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
             resetStreamingAccumulator();
 
             callbackHandler.notifyTurnEnd(jsonContent);
+            reportTranscriptDiff();
             callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
         } catch (Exception e) {
             LOG.warn("[OpenCode] Failed to parse turn_end payload: " + jsonContent, e);

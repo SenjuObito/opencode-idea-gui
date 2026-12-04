@@ -37,6 +37,10 @@ export const SEMANTIC_HANDLERS: Record<string, string> = {
   'message.snapshot': 'updateMessages',
   'message.tail': 'updateMessageTail',
   'message.prepended': 'updateMessagesPrepend',
+  // Record-level transcript protocol (dual-write during the migration).
+  'transcript.open': 'onTranscriptOpen',
+  'transcript.stage': 'onTranscriptStage',
+  'transcript.pull': 'onTranscriptPull',
   'history.window': 'onHistoryWindowInfo',
   'message.added': 'addUserMessage',
   'message.history': 'addHistoryMessage',

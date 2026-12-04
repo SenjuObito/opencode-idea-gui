@@ -53,6 +53,10 @@ public final class EventCatalog {
         byType.put("message.snapshot", "updateMessages");
         byType.put("message.tail", "updateMessageTail");
         byType.put("message.prepended", "updateMessagesPrepend");
+        // Record-level transcript protocol (dual-write during the migration).
+        byType.put("transcript.open", "onTranscriptOpen");
+        byType.put("transcript.stage", "onTranscriptStage");
+        byType.put("transcript.pull", "onTranscriptPull");
         byType.put("history.window", "onHistoryWindowInfo");
         byType.put("message.added", "addUserMessage");
         byType.put("message.history", "addHistoryMessage");

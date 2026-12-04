@@ -383,6 +383,16 @@ public class OpencodeSession {
         return streamRouter;
     }
 
+    /**
+     * This tab's transcript ledger.
+     *
+     * <p>Fed by record-level facts from the engine; the host-side source of
+     * truth for the conversation once the new transport is enabled.</p>
+     */
+    public com.opencodebuddy.transcript.TranscriptLog getTranscriptLog() {
+        return streamRouter.getTranscriptLog();
+    }
+
     public com.opencodebuddy.session.EditorContextCollector getContextCollector() {
         return contextCollector;
     }

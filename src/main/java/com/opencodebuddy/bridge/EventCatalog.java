@@ -140,7 +140,6 @@ public final class EventCatalog {
         byType.put("settings.model.confirmed", "onModelConfirmed");
         byType.put("permission.denied", "onPermissionDenied");
         byType.put("session.revert.failed", "onRevertError");
-        byType.put("session.hydrated", "onSessionHydrated");
         byType.put("session.share.failed", "onShareError");
         byType.put("session.share.done", "onShareSuccess");
         byType.put("font.system.list", "onSystemFontListReceived");

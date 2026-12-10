@@ -6,7 +6,6 @@ import com.opencodebuddy.provider.common.MessageCallback;
 import com.opencodebuddy.provider.common.SDKResult;
 import com.opencodebuddy.session.OpencodeSession.Message;
 import com.opencodebuddy.transcript.TranscriptLog;
-import com.opencodebuddy.transcript.TranscriptRecord;
 import com.opencodebuddy.util.UsageCostCalculator;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;

@@ -2,7 +2,6 @@ package com.opencodebuddy.ui;
 
 import com.opencodebuddy.i18n.OpenCodeBuddyBundle;
 import com.opencodebuddy.session.OpencodeSession;
-import com.opencodebuddy.session.SessionState;
 import com.opencodebuddy.settings.OpenCodeBuddySettingsService;
 import com.opencodebuddy.handler.AgentHandler;
 import com.opencodebuddy.handler.ClipboardHandler;
@@ -36,7 +35,6 @@ import com.opencodebuddy.handler.file.UndoFileHandler;
 import com.opencodebuddy.session.SessionLifecycleManager;
 import com.opencodebuddy.session.StreamMessageCoalescer;
 import com.opencodebuddy.util.JsUtils;
-import com.opencodebuddy.util.MessageJsonConverter;
 import com.opencodebuddy.utils.PluginFileLogger;
 import com.google.gson.JsonObject;
 import com.intellij.ide.util.PropertiesComponent;
@@ -48,7 +46,6 @@ import com.intellij.ui.jcef.JBCefBrowser;
 import com.intellij.util.concurrency.AppExecutorUtil;
 
 import javax.swing.*;
-import java.util.List;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 

@@ -3,7 +3,6 @@ package com.opencodebuddy.session;
 import com.opencodebuddy.handler.SettingsHandler;
 import com.opencodebuddy.notifications.OpencodeNotifier;
 import com.opencodebuddy.util.TokenUsageUtils;
-import com.opencodebuddy.util.MessageJsonConverter;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;

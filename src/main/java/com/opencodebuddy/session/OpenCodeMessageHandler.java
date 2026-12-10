@@ -6,6 +6,7 @@ import com.opencodebuddy.provider.common.MessageCallback;
 import com.opencodebuddy.provider.common.SDKResult;
 import com.opencodebuddy.session.OpencodeSession.Message;
 import com.opencodebuddy.transcript.TranscriptLog;
+import com.opencodebuddy.transcript.TranscriptRecord;
 import com.opencodebuddy.util.UsageCostCalculator;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -64,6 +65,8 @@ public class OpenCodeMessageHandler implements MessageCallback {
 
     private boolean isStreaming = false;
     private boolean streamEndedThisTurn = false;
+    /** Engine turn identity this handler is currently settling. */
+    private String activeTurnID;
 
     /** Engine-provided turn id of the newest delivered line. */
     private volatile long engineTurnId = -1L;
@@ -328,13 +331,24 @@ public class OpenCodeMessageHandler implements MessageCallback {
      * host's provisional prompt row to that identity, preserving its content.
      */
     private void handleTurnStart(String jsonContent) {
-        if (transcriptLog == null || jsonContent == null || jsonContent.isBlank()) {
+        if (jsonContent == null || jsonContent.isBlank()) {
             return;
         }
         try {
             JsonObject payload = com.google.gson.JsonParser.parseString(jsonContent.trim()).getAsJsonObject();
             String requestId = stringOrNull(payload, "requestId");
             String turnID = stringOrNull(payload, "turnID");
+            if (turnID == null || turnID.isBlank()) {
+                return;
+            }
+            activeTurnID = turnID;
+            if (transcriptLog == null) {
+                return;
+            }
+            transcriptLog.beginTurn(turnID);
+            if (requestId == null || requestId.isBlank()) {
+                return;
+            }
             if (transcriptLog.adoptPendingUserMessage(requestId, turnID)) {
                 notifyTranscriptFact();
             }
@@ -359,10 +373,21 @@ public class OpenCodeMessageHandler implements MessageCallback {
             if (!record.has("turnId") && engineTurnId > 0) {
                 record.addProperty("turnId", engineTurnId);
             }
+            String recordRole = stringOrNull(record, "role");
+            String recordTurnID = stringOrNull(record, "turnID");
+            if (recordTurnID == null && record.has("turnId") && !record.get("turnId").isJsonNull()) {
+                recordTurnID = record.get("turnId").getAsString();
+            }
+            // Engines without `[TURN_START]` still get turn scoping: their
+            // first streaming assistant row opens the turn.
+            if ("assistant".equals(recordRole) && recordTurnID != null
+                    && "streaming".equals(stringOrNull(record, "status"))) {
+                transcriptLog.beginTurn(recordTurnID);
+            }
             // The engine's first user record of a send retires the host's
             // provisional row. Chat is serial per tab, so it is the oldest
             // unconfirmed prompt; no text matching is involved.
-            if ("user".equals(stringOrNull(record, "role"))) {
+            if ("user".equals(recordRole)) {
                 String recordId = stringOrNull(record, "id");
                 if (recordId != null) {
                     transcriptLog.confirmPendingUserMessage(recordId);
@@ -819,6 +844,10 @@ public class OpenCodeMessageHandler implements MessageCallback {
             JsonObject payload = com.google.gson.JsonParser.parseString(jsonContent.trim()).getAsJsonObject();
             String sessionId = stringOrNull(payload, "sessionId");
             String reason = stringOrNull(payload, "reason");
+            String payloadTurnID = stringOrNull(payload, "turnID");
+            if (payloadTurnID == null && payload.has("turnId") && !payload.get("turnId").isJsonNull()) {
+                payloadTurnID = payload.get("turnId").getAsString();
+            }
             String ownSessionId = state.getSessionId();
             // This handler already belongs to one session (it is fed by that
             // session's stream router), but the directory-scoped daemon stream
@@ -846,6 +875,20 @@ public class OpenCodeMessageHandler implements MessageCallback {
             state.updateLastModifiedTime();
             state.clearLiveAssistant();
             resetStreamingAccumulator();
+
+            if (transcriptLog != null) {
+                TranscriptRecord.Status settleStatus = "aborted".equalsIgnoreCase(reason)
+                        ? TranscriptRecord.Status.ABORTED
+                        : "error".equalsIgnoreCase(reason)
+                                ? TranscriptRecord.Status.ERROR
+                                : TranscriptRecord.Status.COMPLETE;
+                transcriptLog.settleTurn(
+                        activeTurnID != null && !activeTurnID.isBlank() ? activeTurnID : payloadTurnID,
+                        settleStatus,
+                        System.currentTimeMillis());
+                notifyTranscriptFact();
+            }
+            activeTurnID = null;
 
             callbackHandler.notifyTurnEnd(jsonContent);
             reportTranscriptDiff();
@@ -1423,6 +1466,15 @@ public class OpenCodeMessageHandler implements MessageCallback {
         // the webview can pair it with its streaming bubble and stop rendering a
         // second copy. Clearing before notify makes the frame self-describing.
         state.clearLiveAssistant();
+        // Settle the record ledger before the view re-renders: the turn's
+        // terminal status and end time are host facts, not a projection guess.
+        if (transcriptLog != null) {
+            TranscriptRecord.Status settleStatus = state.getError() != null
+                    ? TranscriptRecord.Status.ERROR
+                    : TranscriptRecord.Status.COMPLETE;
+            transcriptLog.settleTurn(activeTurnID, settleStatus, System.currentTimeMillis());
+            notifyTranscriptFact();
+        }
         callbackHandler.notifyMessageUpdate(state.getMessages());
         callbackHandler.notifyStreamEnd();
         state.setBusy(false);

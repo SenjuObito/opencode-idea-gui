@@ -101,6 +101,32 @@ public final class TranscriptRecord {
         return parts;
     }
 
+    /** Reopen a row because its prompt turn is still running. */
+    void forceStreaming() {
+        this.status = Status.STREAMING;
+        this.completedAt = 0;
+    }
+
+    /**
+     * Apply the prompt turn's terminal fact to this assistant row.
+     *
+     * @return {@code true} when the row changed
+     */
+    boolean settle(Status nextStatus, long endAt) {
+        boolean changed = false;
+        if (this.status == Status.STREAMING
+                || (nextStatus == Status.ABORTED && this.status != Status.ABORTED)
+                || (nextStatus == Status.ERROR && this.status != Status.ERROR)) {
+            this.status = nextStatus;
+            changed = true;
+        }
+        if (this.completedAt == 0 && endAt > 0) {
+            this.completedAt = endAt;
+            changed = true;
+        }
+        return changed;
+    }
+
     /** Apply a header update. Null part lists must not wipe collected parts. */
     public void applyHeader(JsonObject record) {
         if (record == null) {
@@ -122,15 +148,27 @@ public final class TranscriptRecord {
             this.turnId = longOrZero(record, "turnId");
         }
         this.createdAt = longOrZero(record, "createdAt");
-        this.completedAt = longOrZero(record, "completedAt");
+        // A late stateless header must not erase the terminal time the turn
+        // settlement already wrote.
+        if (record.has("completedAt")) {
+            long nextCompletedAt = longOrZero(record, "completedAt");
+            if (!(nextCompletedAt == 0 && this.completedAt > 0)) {
+                this.completedAt = nextCompletedAt;
+            }
+        }
         String nextStatus = stringOrNull(record, "status");
         if (nextStatus != null) {
-            this.status = switch (nextStatus) {
+            Status parsed = switch (nextStatus) {
                 case "complete" -> Status.COMPLETE;
                 case "aborted" -> Status.ABORTED;
                 case "error" -> Status.ERROR;
                 default -> Status.STREAMING;
             };
+            // Once a row is terminal, a late `streaming` header must not
+            // reopen it.
+            if (!(parsed == Status.STREAMING && this.status != Status.STREAMING)) {
+                this.status = parsed;
+            }
         }
         this.model = stringOrNull(record, "model");
         if (record.has("tokens") && record.get("tokens").isJsonObject()) {

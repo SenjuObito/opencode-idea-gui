@@ -33,6 +33,15 @@ public final class TranscriptLog {
     private final Set<String> dirtyUpserts = new LinkedHashSet<>();
     /** Records removed since the last drain. */
     private final Set<String> dirtyRemovals = new LinkedHashSet<>();
+    /**
+     * Turns the engine has started but not settled yet.
+     *
+     * <p>A record's own status only says that one engine message finished, not
+     * that the prompt turn is over. While a turn is open, its assistant rows are
+     * kept streaming so the view cannot project a final duration from an
+     * intermediate tool step.</p>
+     */
+    private final Set<String> openTurns = new LinkedHashSet<>();
     /** A cold start (or a full snapshot) must be sent instead of a stage. */
     private boolean fullReloadPending = true;
     /**
@@ -99,6 +108,69 @@ public final class TranscriptLog {
     }
 
     /**
+     * Mark one prompt turn as open. Its assistant rows stay streaming even if
+     * the engine finishes an intermediate message first.
+     */
+    public synchronized void beginTurn(String turnID) {
+        if (turnID != null && !turnID.isBlank()) {
+            openTurns.add(turnID);
+        }
+    }
+
+    /**
+     * Settle a prompt turn and write its terminal status/time into every
+     * assistant row that belongs to it.
+     *
+     * <p>This is the host-side fact the view projects its duration from. A
+     * missing turn id falls back to the last still-streaming assistant row so
+     * engines that do not emit {@code [TURN_START]} settle on their own stream
+     * end.</p>
+     */
+    public synchronized void settleTurn(String turnID, TranscriptRecord.Status status, long completedAt) {
+        String target = turnID == null ? "" : turnID.trim();
+        if (target.isEmpty()) {
+            for (int i = order.size() - 1; i >= 0; i--) {
+                TranscriptRecord record = byId.get(order.get(i));
+                if (record != null && "assistant".equals(record.role())
+                        && record.status() == TranscriptRecord.Status.STREAMING) {
+                    target = record.turnID() != null ? record.turnID() : record.id();
+                    break;
+                }
+            }
+        }
+        if (target.isEmpty()) {
+            return;
+        }
+
+        long endAt = Math.max(0, completedAt);
+        boolean changed = false;
+        for (String id : order) {
+            TranscriptRecord record = byId.get(id);
+            if (record == null || !"assistant".equals(record.role())) {
+                continue;
+            }
+            boolean ownsTurn = target.equals(record.turnID())
+                    || target.equals(record.id())
+                    || (record.turnId() > 0 && target.equals(String.valueOf(record.turnId())));
+            if (!ownsTurn) {
+                continue;
+            }
+            if (record.turnID() != null) {
+                openTurns.remove(record.turnID());
+            }
+            if (record.settle(status, endAt)) {
+                dirtyRemovals.remove(id);
+                dirtyUpserts.add(id);
+                changed = true;
+            }
+        }
+        openTurns.remove(target);
+        if (changed) {
+            revision++;
+        }
+    }
+
+    /**
      * Upsert one record. A header-only update ({@code parts == null}) keeps the
      * parts already collected; an explicit empty array clears them.
      */
@@ -108,15 +180,37 @@ public final class TranscriptLog {
             return;
         }
         TranscriptRecord existing = byId.get(id);
+        String headerTurnID = TranscriptRecord.stringOrNull(record, "turnID");
+        if (headerTurnID == null && existing != null) {
+            headerTurnID = existing.turnID();
+        }
+        String headerRole = TranscriptRecord.stringOrNull(record, "role");
+        if (headerRole == null && existing != null) {
+            headerRole = existing.role();
+        }
+        boolean openAssistant = "assistant".equals(headerRole)
+                && headerTurnID != null && !headerTurnID.isBlank()
+                && openTurns.contains(headerTurnID);
+        // One engine message finishing is not one prompt turn finishing. While
+        // the turn is open, keep its assistant rows streaming so the view never
+        // projects a final duration from an intermediate tool step.
+        JsonObject header = openAssistant ? record.deepCopy() : record;
+        if (openAssistant) {
+            header.addProperty("status", "streaming");
+            header.addProperty("completedAt", 0);
+        }
         TranscriptRecord target;
         if (existing == null) {
             target = new TranscriptRecord(id);
-            target.applyHeader(record);
+            target.applyHeader(header);
             byId.put(id, target);
             insertInEngineOrder(target);
         } else {
             target = existing;
-            target.applyHeader(record);
+            if (openAssistant) {
+                target.forceStreaming();
+            }
+            target.applyHeader(header);
         }
         dirtyRemovals.remove(id);
         dirtyUpserts.add(id);
@@ -443,6 +537,7 @@ public final class TranscriptLog {
         dirtyRemovals.clear();
         pendingPromptIds.clear();
         pendingPromptByRequestId.clear();
+        openTurns.clear();
         loadedFrom = 0;
         List<TranscriptRecord> parsed = new ArrayList<>();
         if (entries != null) {
@@ -479,6 +574,7 @@ public final class TranscriptLog {
         order.clear();
         loadedFrom = 0;
         pendingPromptIds.clear();
+        openTurns.clear();
         if (records != null) {
             for (JsonObject json : records) {
                 String id = TranscriptRecord.stringOrNull(json, "id");

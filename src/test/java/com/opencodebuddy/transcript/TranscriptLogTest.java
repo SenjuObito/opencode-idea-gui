@@ -383,4 +383,45 @@ public class TranscriptLogTest {
         Assert.assertEquals(List.of("m1"), List.copyOf(log.ids()));
         Assert.assertNull(log.get("local-1"));
     }
+
+    @Test
+    public void anOpenTurnKeepsAssistantRowsStreamingUntilSettlement() {
+        TranscriptLog log = new TranscriptLog();
+        JsonObject user = record("u1", "user", 10);
+        user.addProperty("turnID", "turn-1");
+        log.upsert(user);
+        log.beginTurn("turn-1");
+
+        JsonObject assistant = record("a1", "assistant", 20);
+        assistant.addProperty("turnID", "turn-1");
+        assistant.addProperty("status", "complete");
+        assistant.addProperty("completedAt", 30L);
+        log.upsert(assistant);
+
+        Assert.assertEquals(TranscriptRecord.Status.STREAMING, log.get("a1").status());
+        Assert.assertEquals(0L, log.get("a1").completedAt());
+
+        log.settleTurn("turn-1", TranscriptRecord.Status.COMPLETE, 40L);
+        Assert.assertEquals(TranscriptRecord.Status.COMPLETE, log.get("a1").status());
+        Assert.assertEquals(40L, log.get("a1").completedAt());
+    }
+
+    @Test
+    public void aLateStreamingHeaderDoesNotReopenASettledTurn() {
+        TranscriptLog log = new TranscriptLog();
+        log.beginTurn("turn-1");
+        JsonObject assistant = record("a1", "assistant", 20);
+        assistant.addProperty("turnID", "turn-1");
+        log.upsert(assistant);
+        log.settleTurn("turn-1", TranscriptRecord.Status.COMPLETE, 40L);
+
+        JsonObject lateHeader = record("a1", "assistant", 20);
+        lateHeader.addProperty("turnID", "turn-1");
+        lateHeader.addProperty("status", "streaming");
+        lateHeader.addProperty("completedAt", 0L);
+        log.upsert(lateHeader);
+
+        Assert.assertEquals(TranscriptRecord.Status.COMPLETE, log.get("a1").status());
+        Assert.assertEquals(40L, log.get("a1").completedAt());
+    }
 }

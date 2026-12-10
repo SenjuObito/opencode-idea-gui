@@ -539,12 +539,15 @@ const App = () => {
       getTabStore().mutateActiveTranscript((transcript) => {
         transcript.truncateAt(idx);
       });
-      const activeTabId = getTabStore().getActiveTabId();
-      if (activeTabId) {
-        getTabStore().updateTab(activeTabId, (tab) => {
-          tab.revertBoundaryId = null;
-        });
-      }
+    }
+    // The boundary is consumed even when the local transcript no longer holds
+    // the message (the host already trimmed it). Clear the per-tab copy
+    // unconditionally so a tab snapshot cannot restore the old bar.
+    const activeTabId = getTabStore().getActiveTabId();
+    if (activeTabId) {
+      getTabStore().updateTab(activeTabId, (tab) => {
+        tab.revertBoundaryId = null;
+      });
     }
     applyRevertState(false);
   }, [messages, getMessageId, applyRevertState]);

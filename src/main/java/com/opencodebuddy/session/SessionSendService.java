@@ -63,6 +63,14 @@ public class SessionSendService {
         if (state.trimMessagesFromRevertBoundary()) {
             LOG.info("[Revert] Trimmed session state from the revert boundary before send");
         }
+        // The prompt consumes the staged revert. Clear the host-side fact in the
+        // same boundary as the trim and tell the webview before publishing the
+        // new message list; otherwise a later session hydrate still carries the
+        // old boundary and the placeholder bar comes back.
+        if (state.getRevertState() != null) {
+            state.setRevertState(null);
+            callbackFacade.notifyRevertStateUpdate(false, null);
+        }
         state.addMessage(userMessage);
         callbackFacade.notifyMessageUpdate(state.getMessages());
 

@@ -541,6 +541,9 @@ export const MessageItem = memo(function MessageItem({
 
   const isLastAssistantMessage = message.type === 'assistant' && isLast;
   const isMessageStreaming = streamingActive && isLastAssistantMessage;
+  // The footer belongs to this projected message. A completed assistant row
+  // must not be hidden by another tab/turn that is still streaming globally.
+  const isAssistantStreamingForFooter = isMessageStreaming && message.isStreaming !== false;
 
   // Cache markdown content extraction for better performance
   const markdownContent = useMemo(() => {
@@ -982,7 +985,7 @@ export const MessageItem = memo(function MessageItem({
       )}
 
       {/* Duration and token display after last assistant message */}
-      {message.type === 'assistant' && !isMessageStreaming && (() => {
+      {message.type === 'assistant' && !isAssistantStreamingForFooter && (() => {
         const durationMs = typeof message.durationMs === 'number' ? message.durationMs : null;
         const hasDuration = durationMs !== null;
         const tokenInfo = extractTokenUsage(message.raw);

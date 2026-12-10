@@ -1,7 +1,7 @@
 import { useCallback, type RefObject } from 'react';
 import type { TFunction } from 'i18next';
 import { sendHostCommand, sendInterrupt, sendWindowCommand } from '../utils/bridge';
-import type { ClaudeContentBlock, ClaudeMessage } from '../types';
+import type { ClaudeContentBlock } from '../types';
 import type { Attachment, ChatInputBoxHandle, PermissionMode, ReasoningEffort } from '../components/ChatInputBox/types';
 import { expandQuoteTokens } from '../components/ChatInputBox/utils/quoteRegistry';
 import { uploadAttachments } from '../utils/attachmentTransport';
@@ -86,7 +86,6 @@ export function useMessageSender({
   streamingThinkingRef,
   contentUpdateTimeoutRef,
   thinkingUpdateTimeoutRef,
-  mutateTranscript,
   setLoading,
   setLoadingStartTime,
   setStreamingActive,
@@ -187,24 +186,13 @@ export function useMessageSender({
     const unimplementedCommands = ['/plugin', '/plugins'];
 
     if (unimplementedCommands.includes(command)) {
-      const userMessage: ClaudeMessage = {
-        type: 'user',
-        content: text,
-        timestamp: new Date().toISOString(),
-      };
-      const assistantMessage: ClaudeMessage = {
-        type: 'assistant',
-        content: t('chat.commandNotImplemented', { command }),
-        timestamp: new Date().toISOString(),
-      };
-      mutateTranscript((transcript) => {
-        transcript.appendRemote(userMessage);
-        transcript.appendRemote(assistantMessage);
-      });
+      // A local notice is not a conversation row. The transcript belongs to the
+      // host ledger, so an unimplemented command must not fake messages there.
+      addToast(t('chat.commandNotImplemented', { command }), 'warning');
       return true;
     }
     return false;
-  }, [t, mutateTranscript]);
+  }, [t, addToast]);
 
   /**
    * Build content blocks for the user message
@@ -363,20 +351,8 @@ export function useMessageSender({
       })));
     }
 
-    // Create and add user message (optimistic update)
-    const userMessage: ClaudeMessage = {
-      type: 'user',
-      content: text || '',
-      timestamp: new Date().toISOString(),
-      isOptimistic: true,
-      raw: { message: { content: userContentBlocks } },
-    };
-    mutateTranscript((transcript) => {
-      // The optimistic bubble is its own segment of the transcript: a host
-      // snapshot that predates this send cannot erase it, and the echo removes
-      // it by content instead of leaving a duplicate behind.
-      transcript.addLocal(`local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, userMessage);
-    });
+    // The prompt becomes visible when the host records its id in the ledger.
+    // The view keeps no second copy and does not match prompts by text.
 
     // Set loading state
     setLoading(true);

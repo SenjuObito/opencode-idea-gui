@@ -187,6 +187,14 @@ public final class OpenCodeMarkerParser {
             return;
         }
 
+        if (line.startsWith("[TURN_START]")) {
+            // Control-plane turn identity: session + request + engine prompt
+            // id. It carries no user content; the host adopts its own pending
+            // prompt row by request id.
+            callback.onMessage("turn_start", stripSeparator(line, "[TURN_START]").trim());
+            return;
+        }
+
         if (line.startsWith("[STREAM_START]")) {
             callback.onMessage("stream_start", "");
             return;

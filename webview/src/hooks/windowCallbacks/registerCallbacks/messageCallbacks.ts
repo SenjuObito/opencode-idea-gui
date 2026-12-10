@@ -593,6 +593,9 @@ export function registerMessageCallbacks(
     const hasTabs = tabStore.size() > 0;
     const ownerTabId = owningTabIdForSession(targetSessionId);
     if (hasTabs && !ownerTabId) return;
+
+    // Legacy transcript ids only. The record document already carries the host
+    // id, so there is no view-side prompt copy to stamp or clean up.
     if (ownerTabId && !tabStore.isActiveTab(ownerTabId)) {
       tabStore.mutateTranscript(ownerTabId, (transcript) => transcript.assignProviderId(content, uuid));
       return;
@@ -610,7 +613,7 @@ export function registerMessageCallbacks(
     const ownerTabId = owningTabIdForSession(targetSessionId);
     if (targetSessionId && tabStore.size() > 0 && (!ownerTabId || !tabStore.isActiveTab(ownerTabId))) {
       if (!ownerTabId) return;
-      tabStore.mutateTranscript(ownerTabId, (transcript) => transcript.clear());
+      tabStore.clearTabMessages(ownerTabId);
       tabStore.updateTab(ownerTabId, (t) => {
         t.loading = false;
         t.streamingActive = false;
@@ -658,7 +661,7 @@ export function registerMessageCallbacks(
         t.historyWindow = null;
       });
     }
-    getTabStore().mutateActiveTranscript((transcript) => transcript.clear());
+    getTabStore().clearActiveTabMessages();
   };
 
   const addErrorMessage = (message: unknown) => {

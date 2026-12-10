@@ -27,6 +27,8 @@ public final class TranscriptRecord {
     private final String id;
     private String role;
     private String parentId;
+    /** Prompt identity shared by every assistant record of one user turn. */
+    private String turnID;
     private long turnId;
     private long createdAt;
     private long completedAt;
@@ -67,6 +69,15 @@ public final class TranscriptRecord {
         return turnId;
     }
 
+    public String turnID() {
+        return turnID;
+    }
+
+    /** Set by the ledger when a history page has to recover the prompt link. */
+    void setTurnID(String value) {
+        this.turnID = value;
+    }
+
     public long createdAt() {
         return createdAt;
     }
@@ -83,6 +94,9 @@ public final class TranscriptRecord {
         return orphan;
     }
 
+    /** Part id of the host's provisional prompt text, replaced by engine parts. */
+    public static final String SYNTHETIC_PROMPT_PART_ID = "user-prompt";
+
     public List<JsonObject> parts() {
         return parts;
     }
@@ -98,6 +112,12 @@ public final class TranscriptRecord {
             this.orphan = false;
         }
         this.parentId = stringOrNull(record, "parentID");
+        if (record.has("turnID")) {
+            String nextTurnID = stringOrNull(record, "turnID");
+            if (nextTurnID != null) {
+                this.turnID = nextTurnID;
+            }
+        }
         if (record.has("turnId") && !record.get("turnId").isJsonNull()) {
             this.turnId = longOrZero(record, "turnId");
         }
@@ -131,6 +151,11 @@ public final class TranscriptRecord {
         }
         if (record.has("parts") && record.get("parts").isJsonArray()) {
             JsonArray incoming = record.getAsJsonArray("parts");
+            if (incoming.size() > 0) {
+                // The engine's parts replace the host's provisional prompt text;
+                // otherwise the same bubble would show the prompt twice.
+                parts.removeIf(part -> SYNTHETIC_PROMPT_PART_ID.equals(stringOrNull(part, "id")));
+            }
             for (JsonElement element : incoming) {
                 if (element.isJsonObject()) {
                     mergePart(element.getAsJsonObject());
@@ -250,10 +275,23 @@ public final class TranscriptRecord {
         }
         JsonObject header = new JsonObject();
         header.addProperty("id", id);
-        header.addProperty("role", stringOrEmpty(info, "role"));
+        String role = stringOrNull(info, "role");
+        if (role == null || role.isBlank()) {
+            role = stringOrNull(info, "type");
+        }
+        // A shell message is the user's command row. Normalize it at the
+        // history boundary so turn recovery and the view only see user rows.
+        if ("shell".equals(role)) {
+            role = "user";
+        }
+        header.addProperty("role", role == null ? "" : role);
         String parentID = stringOrNull(info, "parentID");
         if (parentID != null) {
             header.addProperty("parentID", parentID);
+        }
+        String turnID = stringOrNull(info, "turnID");
+        if (turnID != null) {
+            header.addProperty("turnID", turnID);
         }
         long created = 0L;
         long completed = 0L;
@@ -298,6 +336,7 @@ public final class TranscriptRecord {
         TranscriptRecord copy = new TranscriptRecord(id);
         copy.role = role;
         copy.parentId = parentId;
+        copy.turnID = turnID;
         copy.turnId = turnId;
         copy.createdAt = createdAt;
         copy.completedAt = completedAt;
@@ -320,6 +359,9 @@ public final class TranscriptRecord {
         json.addProperty("role", role);
         if (parentId != null) {
             json.addProperty("parentID", parentId);
+        }
+        if (turnID != null) {
+            json.addProperty("turnID", turnID);
         }
         json.addProperty("turnId", turnId);
         json.addProperty("createdAt", createdAt);

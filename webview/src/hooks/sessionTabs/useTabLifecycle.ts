@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import type { SessionTabData } from '../../components/ChatHeader/types';
-import { createTabId } from '../../store/tabStore';
+import { createTabId, getTabStore } from '../../store/tabStore';
 import { TabTranscript } from '../../store/tabTranscript';
 import type { TabDraftStore } from '../../store/tabDraftStore';
 import type { TabStatusStore } from '../../store/tabStatusStore';
@@ -156,7 +156,7 @@ export function useTabLifecycle(options: UseTabLifecycleOptions) {
     }
     setCurrentSessionId?.(null);
     setCustomSessionTitle(null);
-    mutateTranscript((transcript) => transcript.clear());
+    getTabStore().clearActiveTabMessages();
     restoreScrollState?.(null);
     setLoading?.(false);
     setStreamingActive?.(false);
@@ -381,7 +381,7 @@ export function useTabLifecycle(options: UseTabLifecycleOptions) {
     }
     setCurrentSessionId?.(null);
     setCustomSessionTitle(null);
-    mutateTranscript((transcript) => transcript.clear());
+    getTabStore().clearActiveTabMessages();
     restoreScrollState?.(null);
     setLoading?.(false);
     setStreamingActive?.(false);

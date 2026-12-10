@@ -58,6 +58,8 @@ public class SessionMessageOrchestrator {
     private final SessionHistoryAccess historyAccess;
     /** The tab's record ledger, injected by the session. */
     private volatile com.opencodebuddy.transcript.TranscriptLog transcriptLog;
+    /** Wake the ledger publisher without going through the legacy snapshot. */
+    private volatile Runnable transcriptPublisher;
     private final UsageDisplay usageDisplay;
     private final long initialUuidSyncDelayMs;
     private final long uuidRetryDelayMs;
@@ -76,6 +78,18 @@ public class SessionMessageOrchestrator {
     /** Inject the tab's record ledger (cold history load seeds it). */
     public void setTranscriptLog(com.opencodebuddy.transcript.TranscriptLog log) {
         this.transcriptLog = log;
+    }
+
+    /** Inject the ledger publisher (transcript.open / transcript.pull). */
+    public void setTranscriptPublisher(Runnable publisher) {
+        this.transcriptPublisher = publisher;
+    }
+
+    private void publishTranscript() {
+        Runnable publisher = transcriptPublisher;
+        if (publisher != null) {
+            publisher.run();
+        }
     }
 
     SessionHistoryWindow getHistoryWindow() {
@@ -488,9 +502,10 @@ public class SessionMessageOrchestrator {
                 if (transcriptLog != null) {
                     // The same page lands in the ledger, in the past direction.
                     transcriptLog.prependEngineEntries(page.records(), page.hasEarlier());
+                    // The ledger is the only transcript source: publish its
+                    // `transcript.pull` instead of a legacy message snapshot.
+                    publishTranscript();
                 }
-                callbackFacade.notifyMessagesPrepended(
-                        MessageJsonConverter.convertMessagesToJson(older));
                 historyWindow.finishEarlier(
                         generation,
                         older.size(),

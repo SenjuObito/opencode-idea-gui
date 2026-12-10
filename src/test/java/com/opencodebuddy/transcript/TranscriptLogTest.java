@@ -215,6 +215,73 @@ public class TranscriptLogTest {
     }
 
     @Test
+    public void historyPageRecoversThePromptTurnIdForEveryAssistant() {
+        TranscriptLog log = new TranscriptLog();
+        JsonObject user = engineEntry("u1", "user", 10);
+        JsonObject assistantOne = engineEntry("a1", "assistant", 20);
+        JsonObject assistantTwo = engineEntry("a2", "assistant", 30);
+        JsonObject nextUser = engineEntry("u2", "user", 40);
+        JsonObject nextAssistant = engineEntry("a3", "assistant", 50);
+
+        log.resetFromEngineEntries(List.of(user, assistantOne, assistantTwo, nextUser, nextAssistant), false);
+
+        Assert.assertEquals("u1", log.get("u1").turnID());
+        Assert.assertEquals("u1", log.get("a1").turnID());
+        Assert.assertEquals("u1", log.get("a2").turnID());
+        Assert.assertEquals("u2", log.get("u2").turnID());
+        Assert.assertEquals("u2", log.get("a3").turnID());
+    }
+
+    @Test
+    public void aToolResultOnlyUserRowDoesNotStartANewTurn() {
+        TranscriptLog log = new TranscriptLog();
+        JsonObject user = engineEntry("u1", "user", 10);
+        JsonObject assistantOne = engineEntry("a1", "assistant", 20);
+        JsonObject toolResult = engineEntry("tool_result", "user", 30);
+        JsonArray parts = new JsonArray();
+        JsonObject toolPart = new JsonObject();
+        toolPart.addProperty("id", "tool-1");
+        toolPart.addProperty("type", "tool");
+        toolPart.addProperty("callID", "tool-1");
+        parts.add(toolPart);
+        toolResult.add("parts", parts);
+        JsonObject assistantTwo = engineEntry("a2", "assistant", 40);
+
+        log.resetFromEngineEntries(List.of(user, assistantOne, toolResult, assistantTwo), false);
+
+        Assert.assertEquals("u1", log.get("a1").turnID());
+        Assert.assertEquals("u1", log.get("a2").turnID());
+    }
+
+    private static JsonObject engineEntry(String id, String role, long created) {
+        JsonObject info = new JsonObject();
+        info.addProperty("id", id);
+        info.addProperty("role", role);
+        JsonObject time = new JsonObject();
+        time.addProperty("created", created);
+        info.add("time", time);
+        JsonObject entry = new JsonObject();
+        entry.add("info", info);
+        JsonArray parts = new JsonArray();
+        parts.add(textPart(id + "-text", id, id));
+        entry.add("parts", parts);
+        return entry;
+    }
+
+    @Test
+    public void shellHistoryRowBecomesTheUserTurnBoundary() {
+        TranscriptLog log = new TranscriptLog();
+        JsonObject shell = engineEntry("sh1", "shell", 10);
+        JsonObject assistant = engineEntry("a1", "assistant", 20);
+
+        log.resetFromEngineEntries(List.of(shell, assistant), false);
+
+        Assert.assertEquals("user", log.get("sh1").role());
+        Assert.assertEquals("sh1", log.get("sh1").turnID());
+        Assert.assertEquals("sh1", log.get("a1").turnID());
+    }
+
+    @Test
     public void revisionAdvancesOnEveryWrite() {        TranscriptLog log = new TranscriptLog();
         long start = log.revision();
         log.upsert(record("m1", "user", 10));
@@ -223,5 +290,97 @@ public class TranscriptLogTest {
         log.remove(Set.of("m1"));
 
         Assert.assertTrue(log.revision() > start);
+    }
+
+    @Test
+    public void enginePartsReplaceTheSyntheticPromptText() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsertUserMessage("m1", "hi");
+        Assert.assertEquals(1, log.get("m1").parts().size());
+        Assert.assertEquals(
+                TranscriptRecord.SYNTHETIC_PROMPT_PART_ID,
+                log.get("m1").parts().get(0).get("id").getAsString());
+
+        JsonObject update = record("m1", "user", 10);
+        JsonArray parts = new JsonArray();
+        parts.add(textPart("p1", "hi", "m1"));
+        update.add("parts", parts);
+        log.upsert(update);
+
+        Assert.assertEquals(1, log.get("m1").parts().size());
+        Assert.assertEquals("p1", log.get("m1").parts().get(0).get("id").getAsString());
+    }
+
+    @Test
+    public void turnStartMovesThePendingPromptToTheEngineIdentity() {
+        TranscriptLog log = new TranscriptLog();
+        log.beginPendingUserMessage("req-1", "local-req-1", "hi");
+        long createdAt = log.get("local-req-1").createdAt();
+
+        Assert.assertTrue(log.adoptPendingUserMessage("req-1", "msg_prompt"));
+
+        Assert.assertEquals(List.of("msg_prompt"), List.copyOf(log.ids()));
+        TranscriptRecord adopted = log.get("msg_prompt");
+        Assert.assertNotNull(adopted);
+        Assert.assertEquals("user", adopted.role());
+        Assert.assertEquals("msg_prompt", adopted.turnID());
+        Assert.assertEquals(createdAt, adopted.createdAt());
+        Assert.assertEquals("hi", adopted.parts().get(0).get("text").getAsString());
+        Assert.assertNull(log.get("local-req-1"));
+    }
+
+    @Test
+    public void daemonRequestIdIsAliasedToTheHostPromptRow() {
+        TranscriptLog log = new TranscriptLog();
+        log.beginPendingUserMessage("queue-1", "local-queue-1", "hi");
+        log.aliasPendingRequest("1", "queue-1");
+
+        Assert.assertTrue(log.adoptPendingUserMessage("1", "msg_prompt"));
+
+        Assert.assertEquals(List.of("msg_prompt"), List.copyOf(log.ids()));
+        Assert.assertEquals("hi", log.get("msg_prompt").parts().get(0).get("text").getAsString());
+    }
+
+    @Test
+    public void daemonRequestIdIsAliasedToTheHostRecordId() {
+        TranscriptLog log = new TranscriptLog();
+        log.beginPendingUserMessage("queue-1", "local-queue-1", "hi");
+        log.aliasPendingRequest("2", "local-queue-1");
+
+        Assert.assertTrue(log.adoptPendingUserMessage("2", "msg_prompt"));
+
+        Assert.assertEquals(List.of("msg_prompt"), List.copyOf(log.ids()));
+        Assert.assertEquals("hi", log.get("msg_prompt").parts().get(0).get("text").getAsString());
+    }
+
+    @Test
+    public void turnStartUsesTheRequestIdInsteadOfTheOldestPendingPrompt() {
+        TranscriptLog log = new TranscriptLog();
+        log.beginPendingUserMessage("req-a", "local-a", "first");
+        log.beginPendingUserMessage("req-b", "local-b", "second");
+
+        Assert.assertTrue(log.adoptPendingUserMessage("req-b", "msg_b"));
+
+        Assert.assertNotNull(log.get("local-a"));
+        Assert.assertNotNull(log.get("msg_b"));
+        Assert.assertNull(log.get("local-b"));
+        Assert.assertEquals("second", log.get("msg_b").parts().get(0).get("text").getAsString());
+    }
+
+    @Test
+    public void engineUserRecordReplacesThePendingPromptByIdentity() {
+        TranscriptLog log = new TranscriptLog();
+        log.beginPendingUserMessage("local-1", "hi");
+        Assert.assertEquals(List.of("local-1"), List.copyOf(log.ids()));
+
+        JsonObject update = record("m1", "user", 20);
+        JsonArray parts = new JsonArray();
+        parts.add(textPart("p1", "hi", "m1"));
+        update.add("parts", parts);
+        log.confirmPendingUserMessage("m1");
+        log.upsert(update);
+
+        Assert.assertEquals(List.of("m1"), List.copyOf(log.ids()));
+        Assert.assertNull(log.get("local-1"));
     }
 }

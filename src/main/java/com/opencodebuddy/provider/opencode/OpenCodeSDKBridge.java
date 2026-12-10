@@ -16,6 +16,7 @@ import com.intellij.openapi.diagnostic.Logger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -191,6 +192,24 @@ public class OpenCodeSDKBridge {
             String commandArguments,
             MessageCallback callback
     ) {
+        return sendMessage(message, sessionId, cwd, model, reasoningEffort, attachments,
+                permissionMode, agent, command, commandArguments, callback, null);
+    }
+
+    public CompletableFuture<SDKResult> sendMessage(
+            String message,
+            String sessionId,
+            String cwd,
+            String model,
+            String reasoningEffort,
+            List<OpencodeSession.Attachment> attachments,
+            String permissionMode,
+            String agent,
+            String command,
+            String commandArguments,
+            MessageCallback callback,
+            Consumer<String> requestIdListener
+    ) {
         JsonObject params = new JsonObject();
         params.addProperty("message", message != null ? message : "");
         params.addProperty("sessionId", sessionId != null ? sessionId : "");
@@ -263,6 +282,9 @@ public class OpenCodeSDKBridge {
 
         AtomicReference<PendingSend> pending = new AtomicReference<>();
         return daemon.sendCommand("opencode.send", params, output, requestId -> {
+            if (requestIdListener != null) {
+                requestIdListener.accept(requestId);
+            }
             PendingSend send = new PendingSend(requestId, null, output::onLine);
             if (!needsSessionBootstrap) {
                 send.disableBootstrapTimeout();

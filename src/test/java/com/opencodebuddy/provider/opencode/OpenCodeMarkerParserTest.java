@@ -124,6 +124,33 @@ public class OpenCodeMarkerParserTest {
     }
 
     @Test
+    public void testTurnStartCarriesTheBareIdentityObject() {
+        String rawJson = "{\"sessionId\":\"ses_1\",\"requestId\":\"req-1\",\"turnID\":\"msg_prompt\"}";
+        AtomicReference<String> receivedType = new AtomicReference<>();
+        AtomicReference<String> receivedContent = new AtomicReference<>();
+
+        MessageCallback callback = new MessageCallback() {
+            @Override
+            public void onMessage(String type, String content) {
+                receivedType.set(type);
+                receivedContent.set(content);
+            }
+
+            @Override
+            public void onError(String error) {}
+
+            @Override
+            public void onComplete(SDKResult result) {}
+        };
+
+        parser.processOutputLine("[TURN_START] " + rawJson, callback, new SDKResult(),
+                new OpenCodeMarkerParser.StreamContext());
+
+        assertEquals("turn_start", receivedType.get());
+        assertEquals(rawJson, receivedContent.get());
+    }
+
+    @Test
     public void testTurnErrorWithAbortedKindIsSuppressed() {
         // v2 reports a user stop on the same channel as a real failure:
         // [TURN_ERROR] {"sessionID":"ses_1","kind":"aborted","message":"Step interrupted"}

@@ -35,3 +35,8 @@
 ## 2. 跨端一致性与架构守则
 - **双端同步**：任何涉及 Webview / 启动层的变动，必须同时考量 VS Code 插件与 IntelliJ IDEA 插件（JCEF/Swing）的一致性与兼容性。
 - **性能守则**：启动加载阶段避免重型 JS 阻塞，首帧尽量使用 CSS/SVG 原生硬件加速实现；Java 端 Swing Timer 确保在 `removeNotify` 时妥善销毁防泄漏。
+
+### 数据流与状态归属
+- **派生值不落 store**：能从事实（`messages`、`transcript`、`recordDoc`）算出的 UI 输出，不在 effect 里写回 tab/store；切 tab 时按新 active tab 重算（例如 `filteredFileChanges`）。
+- **effect 不写 store 快照**：tab 的切换边界状态由 `saveCurrentTabSnapshot` / `selectTab` 复制；渲染期 effect 只镜像稳定的用户选择标量（model、mode、effort、usage），不得依赖每次渲染新建的数组或对象。
+- **稳定快照契约**：store 的读取方法（`getSnapshot`、`localMessages`、`errorMessages`、投影 adapter）在内容不变时必须返回同一引用，供 React memo 与下游缓存使用；不要在 provider 里做投影缓存，缓存属于 owner/adapter 层。

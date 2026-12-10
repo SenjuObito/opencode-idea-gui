@@ -398,6 +398,7 @@ public class SessionHandler extends BaseMessageHandler {
         }
 
         final String finalPrompt = prompt;
+        final String finalRequestId = requestId;
         final String finalAgentPrompt = agentPrompt;
         final java.util.List<String> finalFileTagPaths = fileTagPaths;
         final String finalRequestedPermissionMode = requestedPermissionMode;
@@ -458,6 +459,7 @@ public class SessionHandler extends BaseMessageHandler {
             }
 
             // [FIX] Pass agent prompt and file tags directly to session
+            targetSession.recordPendingUserMessage(finalRequestId, finalPrompt);
             targetSession.send(finalPrompt, finalAgentPrompt, finalFileTagPaths,
                             finalRequestedPermissionMode, finalRequestedReasoningEffort,
                             finalRequestedCodexFastMode, finalRequestedDshPreset,
@@ -733,6 +735,7 @@ public class SessionHandler extends BaseMessageHandler {
             }
 
             // [FIX] Pass agent prompt and file tags directly to session
+            targetSession.recordPendingUserMessage(requestId, prompt);
             targetSession.send(prompt, attachments, finalAgentPrompt, finalFileTagPaths,
                             finalRequestedPermissionMode, finalRequestedReasoningEffort,
                             finalRequestedCodexFastMode, finalRequestedDshPreset,

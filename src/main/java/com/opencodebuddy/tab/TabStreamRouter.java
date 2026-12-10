@@ -67,6 +67,15 @@ public final class TabStreamRouter implements DaemonBridge.SessionLineSink {
 
     public TabStreamRouter(SessionState state, CallbackHandler callbackHandler) {
         this.messageHandler = new OpenCodeMessageHandler(state, callbackHandler, transcriptLog);
+        this.messageHandler.setTranscriptFactListener(this::onTranscriptFact);
+    }
+
+    /** A record fact updated the ledger: schedule a stage without a legacy snapshot. */
+    private void onTranscriptFact() {
+        StreamMessageCoalescer current = coalescer;
+        if (current != null) {
+            current.requestTranscriptPublish();
+        }
     }
 
     /** The tab's transcript ledger (shadow owner during the migration). */

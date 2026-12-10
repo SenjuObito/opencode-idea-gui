@@ -10,6 +10,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 /**
  * One tab's transcript ledger: an id-keyed row table plus a version.
@@ -33,6 +35,20 @@ public final class TranscriptLog {
     private final Set<String> dirtyRemovals = new LinkedHashSet<>();
     /** A cold start (or a full snapshot) must be sent instead of a stage. */
     private boolean fullReloadPending = true;
+    /**
+     * Prompt rows the host wrote before the engine named them.
+     *
+     * <p>Chat is serial per tab, so the oldest unconfirmed prompt pairs with the
+     * next engine user record. The queue is identity, not text: no content
+     * matching is involved.</p>
+     */
+    private final Deque<String> pendingPromptIds = new ArrayDeque<>();
+    /**
+     * Exact send request → provisional prompt row. The request id is the link
+     * the daemon names on `[TURN_START]`; the queue above remains only for the
+     * legacy engine-echo path and is never used to guess a v2 prompt.
+     */
+    private final Map<String, String> pendingPromptByRequestId = new HashMap<>();
     /** A past page waiting to be delivered as its own `pull` frame. */
     private List<JsonObject> pendingPull = null;
     private boolean pendingPullEarlier;
@@ -92,17 +108,163 @@ public final class TranscriptLog {
             return;
         }
         TranscriptRecord existing = byId.get(id);
+        TranscriptRecord target;
         if (existing == null) {
-            TranscriptRecord fresh = new TranscriptRecord(id);
-            fresh.applyHeader(record);
-            byId.put(id, fresh);
-            insertInEngineOrder(fresh);
+            target = new TranscriptRecord(id);
+            target.applyHeader(record);
+            byId.put(id, target);
+            insertInEngineOrder(target);
         } else {
-            existing.applyHeader(record);
+            target = existing;
+            target.applyHeader(record);
         }
         dirtyRemovals.remove(id);
         dirtyUpserts.add(id);
         revision++;
+    }
+
+    /**
+     * Record the prompt the daemon just named.
+     *
+     * <p>The daemon returns the user message id; this is the one authoritative
+     * row for that prompt. It is upserted immediately so the record stream —
+     * not a view-side pending copy — owns the bubble.</p>
+     */
+    public synchronized void upsertUserMessage(String messageId, String content) {
+        if (messageId == null || messageId.isBlank()) {
+            return;
+        }
+        JsonObject record = new JsonObject();
+        record.addProperty("id", messageId);
+        record.addProperty("role", "user");
+        record.addProperty("createdAt", System.currentTimeMillis());
+        record.addProperty("status", "complete");
+        JsonArray parts = new JsonArray();
+        JsonObject part = new JsonObject();
+        part.addProperty("id", TranscriptRecord.SYNTHETIC_PROMPT_PART_ID);
+        part.addProperty("type", "text");
+        part.addProperty("text", content == null ? "" : content);
+        parts.add(part);
+        record.add("parts", parts);
+        upsert(record);
+    }
+
+    /**
+     * Write a prompt row before the engine names it.
+     *
+     * <p>The view renders the ledger, so a prompt must enter it when it is
+     * sent. The engine's later user record replaces this row by identity, in
+     * send order; if the engine never echoes, the prompt still keeps its place.</p>
+     */
+    public synchronized void beginPendingUserMessage(String id, String content) {
+        beginPendingUserMessage(null, id, content);
+    }
+
+    public synchronized void beginPendingUserMessage(String requestId, String id, String content) {
+        if (id == null || id.isBlank()) {
+            return;
+        }
+        pendingPromptIds.addLast(id);
+        if (requestId != null && !requestId.isBlank()) {
+            pendingPromptByRequestId.put(requestId, id);
+        }
+        upsertUserMessage(id, content);
+    }
+
+    /**
+     * Alias the daemon's control-plane request id to the prompt row written by
+     * the host. The webview request id and the daemon request id are different
+     * allocations; `[TURN_START]` carries the latter. The host may pass either
+     * its request id or the prompt row's id.
+     */
+    public synchronized void aliasPendingRequest(String daemonRequestId, String hostRequestId) {
+        if (daemonRequestId == null || daemonRequestId.isBlank()
+                || hostRequestId == null || hostRequestId.isBlank()) {
+            return;
+        }
+        String pendingId = pendingPromptByRequestId.get(hostRequestId);
+        if (pendingId == null && byId.containsKey(hostRequestId)) {
+            pendingId = hostRequestId;
+        }
+        if (pendingId == null) {
+            pendingId = "local-" + hostRequestId;
+        }
+        if (byId.containsKey(pendingId)) {
+            pendingPromptByRequestId.put(daemonRequestId, pendingId);
+        }
+    }
+
+    /**
+     * The daemon named the prompt's turn before the engine answered.
+     *
+     * <p>The host owns the prompt row; this moves that row's identity to the
+     * engine id while preserving its parts and timestamps. No second user
+     * record is created and no send-order guessing is involved.</p>
+     *
+     * @return true when a provisional row was adopted
+     */
+    public synchronized boolean adoptPendingUserMessage(String requestId, String turnID) {
+        if (requestId == null || requestId.isBlank() || turnID == null || turnID.isBlank()) {
+            return false;
+        }
+        String pendingId = pendingPromptByRequestId.remove(requestId);
+        if (pendingId == null) {
+            pendingId = "local-" + requestId;
+        }
+        TranscriptRecord pending = byId.get(pendingId);
+        if (pending == null) {
+            return false;
+        }
+        // Remove every alias pointing at this row (daemon id and host id).
+        pendingPromptByRequestId.values().removeIf(pendingId::equals);
+        pendingPromptIds.remove(pendingId);
+        if (pendingId.equals(turnID)) {
+            JsonObject header = new JsonObject();
+            header.addProperty("id", turnID);
+            header.addProperty("role", "user");
+            header.addProperty("turnID", turnID);
+            header.addProperty("status", "complete");
+            upsert(header);
+            return true;
+        }
+        // If the engine already wrote the authoritative row, keep it and retire
+        // the provisional copy. This is the idempotent repeated-header case.
+        if (byId.containsKey(turnID)) {
+            remove(Set.of(pendingId));
+            return true;
+        }
+        JsonObject adopted = pending.toJson();
+        adopted.addProperty("id", turnID);
+        adopted.addProperty("role", "user");
+        adopted.addProperty("turnID", turnID);
+        adopted.addProperty("status", "complete");
+        remove(Set.of(pendingId));
+        upsert(adopted);
+        return true;
+    }
+
+    /**
+     * The engine echoed a user record: retire the oldest host prompt row.
+     *
+     * <p>Only the row identity moves; the engine record is upserted by the
+     * caller with its own id. A prompt already carrying the engine id is left
+     * alone so a repeated header cannot drop it.</p>
+     */
+    public synchronized void confirmPendingUserMessage(String engineId) {
+        if (engineId == null || pendingPromptIds.isEmpty()) {
+            return;
+        }
+        // A repeated header for a row the ledger already holds cannot be the
+        // echo of this send; consuming the prompt would drop its bubble.
+        if (byId.containsKey(engineId)) {
+            return;
+        }
+        String pendingId = pendingPromptIds.pollFirst();
+        if (pendingId == null || pendingId.equals(engineId)) {
+            return;
+        }
+        pendingPromptByRequestId.values().removeIf(pendingId::equals);
+        remove(Set.of(pendingId));
     }
 
     /** Merge one part into its record, creating an orphan holder if needed. */
@@ -171,6 +333,7 @@ public final class TranscriptLog {
             long b = right.createdAt() > 0 ? right.createdAt() : Long.MAX_VALUE;
             return Long.compare(a, b);
         });
+        applyTurnIDs(fresh);
         for (TranscriptRecord record : fresh) {
             byId.put(record.id(), record);
         }
@@ -278,6 +441,8 @@ public final class TranscriptLog {
         order.clear();
         dirtyUpserts.clear();
         dirtyRemovals.clear();
+        pendingPromptIds.clear();
+        pendingPromptByRequestId.clear();
         loadedFrom = 0;
         List<TranscriptRecord> parsed = new ArrayList<>();
         if (entries != null) {
@@ -295,6 +460,7 @@ public final class TranscriptLog {
             long b = right.createdAt() > 0 ? right.createdAt() : Long.MAX_VALUE;
             return Long.compare(a, b);
         });
+        applyTurnIDs(parsed);
         for (TranscriptRecord record : parsed) {
             order.add(record.id());
         }
@@ -312,6 +478,7 @@ public final class TranscriptLog {
     public synchronized void reset(List<JsonObject> records, boolean earlier) {        byId.clear();
         order.clear();
         loadedFrom = 0;
+        pendingPromptIds.clear();
         if (records != null) {
             for (JsonObject json : records) {
                 String id = TranscriptRecord.stringOrNull(json, "id");
@@ -461,6 +628,42 @@ public final class TranscriptLog {
             index = i;
         }
         order.add(index, record.id());
+    }
+
+    /**
+     * Recover the prompt link for a history page.
+     *
+     * <p>The engine's v2 history has no explicit turn id, but it does have a
+     * flat ordered user/assistant stream. The user prompt's message id is the
+     * turn identity, so one deterministic pass stamps every following
+     * assistant row until the next real user prompt. Tool-result-only user
+     * rows are part of the same turn and must not reset it.</p>
+     */
+    private static void applyTurnIDs(List<TranscriptRecord> records) {
+        String current = null;
+        for (TranscriptRecord record : records) {
+            if ("user".equals(record.role()) && !isToolResultOnly(record)) {
+                current = record.turnID() != null ? record.turnID() : record.id();
+                record.setTurnID(current);
+                continue;
+            }
+            if ("assistant".equals(record.role()) && current != null && record.turnID() == null) {
+                record.setTurnID(current);
+            }
+        }
+    }
+
+    private static boolean isToolResultOnly(TranscriptRecord record) {
+        if (!"user".equals(record.role()) || record.parts().isEmpty()) {
+            return false;
+        }
+        for (JsonObject part : record.parts()) {
+            String type = TranscriptRecord.stringOrNull(part, "type");
+            if (!"tool".equals(type) && !"tool_result".equals(type)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Convenience for diagnostics: ids that exist only in the ledger. */

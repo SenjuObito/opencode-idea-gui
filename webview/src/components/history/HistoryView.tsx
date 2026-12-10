@@ -541,7 +541,7 @@ const HistoryView = ({ historyData, currentProvider, onLoadSession, onDeleteSess
   const listHeight = Math.max(240, viewportHeight - 118);
 
   return (
-    <div style={ROOT_STYLE}>
+    <div className="history-view" style={ROOT_STYLE}>
       <div className="history-header">
         <div className="history-header-main">
           {isSelectionMode ? (

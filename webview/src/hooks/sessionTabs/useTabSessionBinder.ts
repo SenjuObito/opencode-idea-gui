@@ -381,9 +381,10 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
       const targetTab = tabsRef.current.find((t) => t.id === targetTabId);
       if (!targetTab) return;
 
-      // The view reads the active tab's transcript, so a different transcript
-      // is exactly a different conversation’s content on screen.
-      const contentChanged = targetTab.transcript !== getTabStore().getActiveTab().transcript;
+      // The view reads the active tab's record document, so a different
+      // revision is exactly a different conversation’s content on screen.
+      const contentChanged = (targetTab.recordDoc?.revision ?? 0)
+        !== (getTabStore().getActiveTab().recordDoc?.revision ?? 0);
 
       activeTabIdRef.current = targetTabId;
       setActiveTabId(targetTabId);
@@ -522,7 +523,7 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
         currentActive &&
         currentActive.sessionId === null &&
         (!messages || messages.length === 0) &&
-        currentActive.transcript.size() === 0;
+        (currentActive.recordDoc?.size() ?? 0) === 0;
 
       const resolvedTitle = title || t('common.historySession', { defaultValue: '历史会话' });
 
@@ -588,7 +589,7 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
 
       syncHostActiveTabTo(activeTabIdRef.current);
 
-      mutateTranscript((transcript) => transcript.clear());
+      getTabStore().clearActiveTabMessages();
       restoreScrollState?.(null);
       setLoading?.(false);
       setStreamingActive?.(false);

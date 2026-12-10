@@ -57,6 +57,8 @@ public class OpencodeSession {
     private final SessionProviderRouter providerRouter;
     private final SessionSendService sendService;
     private final SessionMessageOrchestrator messageOrchestrator;
+    /** Host prompt row whose provisional identity is still in the ledger. */
+    private volatile String pendingUserRecordId;
 
     // Callback facade
     private final SessionCallbackFacade callbackFacade;
@@ -317,6 +319,7 @@ public class OpencodeSession {
                 openCodeSDKBridge,
                 contextService,
                 streamRouter);
+        this.sendService.setRequestIdListener(this::onDaemonRequestId);
         this.messageOrchestrator = new SessionMessageOrchestrator(
                 project,
                 state,
@@ -353,6 +356,9 @@ public class OpencodeSession {
         this.messageOrchestrator.setHistoryWindow(this.historyWindow);
         // 冷启动装载页同时灌进记录账本，视图才能在不丢历史的前提下切到它。
         this.messageOrchestrator.setTranscriptLog(this.streamRouter.getTranscriptLog());
+        // 历史前插只发账本事实（transcript.pull），不再走 legacy 快照。
+        this.messageOrchestrator.setTranscriptPublisher(
+                () -> this.streamRouter.getCoalescer().requestTranscriptPublish());
     }
 
     /** 本 tab 从服务端读回了多少历史（opencode 2.x 分页）。 */
@@ -408,6 +414,41 @@ public class OpencodeSession {
      */
     public com.opencodebuddy.transcript.TranscriptLog getTranscriptLog() {
         return streamRouter.getTranscriptLog();
+    }
+
+    /**
+     * Write the prompt into the ledger before the engine names it.
+     *
+     * <p>The view renders the ledger, so a prompt must exist there when it is
+     * sent. The engine's user record replaces the provisional row by identity in
+     * send order; if the engine never echoes, the prompt still keeps its place.</p>
+     */
+    public void recordPendingUserMessage(String requestId, String text) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        String id = requestId != null && !requestId.isBlank()
+                ? "local-" + requestId
+                : "local-" + System.nanoTime();
+        pendingUserRecordId = id;
+        getTranscriptLog().beginPendingUserMessage(requestId, id, text);
+        StreamMessageCoalescer coalescer = streamRouter.getCoalescer();
+        if (coalescer != null) {
+            coalescer.requestTranscriptPublish();
+        }
+    }
+
+    /**
+     * The daemon allocated its own request id. The webview request id and that
+     * id are different allocations; alias them so `[TURN_START]` can find the
+     * prompt row without guessing send order.
+     */
+    private void onDaemonRequestId(String daemonRequestId) {
+        String recordId = pendingUserRecordId;
+        if (recordId != null && !recordId.isBlank()) {
+            getTranscriptLog().aliasPendingRequest(daemonRequestId, recordId);
+            pendingUserRecordId = null;
+        }
     }
 
     public com.opencodebuddy.session.EditorContextCollector getContextCollector() {

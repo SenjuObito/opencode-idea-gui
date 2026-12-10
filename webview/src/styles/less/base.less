@@ -66,6 +66,12 @@ html {
     overflow: hidden;
     /* 应用字体缩放 - 使用 zoom 属性缩放整个应用，包括所有 px 单位 */
     zoom: var(--font-scale, 1);
+    /*
+     * 应用画布兜底背景：本规则在内联引导样式之后加载，会覆盖 index.html 里
+     * 写死的 #app 深色底。任何自身没有背景的视图（如历史列表）都会跟随主题，
+     * 而不是永远露出 #121317。
+     */
+    background: var(--bg-chat);
 }
 
 /* Global Scrollbar Styles - Force Override */

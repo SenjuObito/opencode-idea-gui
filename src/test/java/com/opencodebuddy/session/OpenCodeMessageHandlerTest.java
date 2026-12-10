@@ -310,5 +310,74 @@ public class OpenCodeMessageHandlerTest {
         assertEquals("text", s2Content.get(0).getAsJsonObject().get("type").getAsString());
         assertEquals("Session 2 response.", s2Content.get(0).getAsJsonObject().get("text").getAsString());
     }
+
+    @Test
+    public void testRecordFactWakesTranscriptPublisher() {
+        com.opencodebuddy.transcript.TranscriptLog log =
+                new com.opencodebuddy.transcript.TranscriptLog();
+        OpenCodeMessageHandler ledgerHandler =
+                new OpenCodeMessageHandler(state, callbackHandler, log);
+        java.util.concurrent.atomic.AtomicInteger wakes =
+                new java.util.concurrent.atomic.AtomicInteger();
+        ledgerHandler.setTranscriptFactListener(wakes::incrementAndGet);
+
+        ledgerHandler.onMessage("record",
+                "{\"record\":{\"id\":\"msg_1\",\"role\":\"user\","
+                        + "\"parts\":[{\"id\":\"p1\",\"type\":\"text\",\"text\":\"hi\"}]}}");
+
+        assertEquals(1, wakes.get());
+        assertNotNull(log.get("msg_1"));
+    }
+
+    @Test
+    public void testTurnStartAdoptsPendingPromptAndWakesPublisher() {
+        com.opencodebuddy.transcript.TranscriptLog log =
+                new com.opencodebuddy.transcript.TranscriptLog();
+        OpenCodeMessageHandler ledgerHandler =
+                new OpenCodeMessageHandler(state, callbackHandler, log);
+        java.util.concurrent.atomic.AtomicInteger wakes =
+                new java.util.concurrent.atomic.AtomicInteger();
+        ledgerHandler.setTranscriptFactListener(wakes::incrementAndGet);
+
+        log.beginPendingUserMessage("queue-1", "local-queue-1", "hi");
+        log.aliasPendingRequest("1", "local-queue-1");
+
+        ledgerHandler.onMessage("turn_start",
+                "{\"sessionId\":\"ses_1\",\"requestId\":\"1\",\"turnID\":\"msg_prompt\"}");
+
+        assertEquals(1, wakes.get());
+        assertNotNull(log.get("msg_prompt"));
+        assertNull(log.get("local-queue-1"));
+    }
+
+    @Test
+    public void testCompactionIsWrittenToTheTranscriptLedgerAsOneStableRow() {
+        com.opencodebuddy.transcript.TranscriptLog log =
+                new com.opencodebuddy.transcript.TranscriptLog();
+        OpenCodeMessageHandler ledgerHandler =
+                new OpenCodeMessageHandler(state, callbackHandler, log);
+        java.util.concurrent.atomic.AtomicInteger wakes =
+                new java.util.concurrent.atomic.AtomicInteger();
+        ledgerHandler.setTranscriptFactListener(wakes::incrementAndGet);
+
+        ledgerHandler.beginCompaction("manual", "msg_compact_1");
+        assertEquals(1, log.size());
+        String recordId = log.ids().iterator().next();
+        com.opencodebuddy.transcript.TranscriptRecord running = log.get(recordId);
+        assertNotNull(running);
+        assertEquals("compaction", running.role());
+        assertEquals(com.opencodebuddy.transcript.TranscriptRecord.Status.STREAMING, running.status());
+        assertEquals(1, wakes.get());
+
+        ledgerHandler.finishCompaction("completed", "msg_compact_1", "summary text", null, null, "manual", null);
+
+        assertEquals(1, log.size());
+        com.opencodebuddy.transcript.TranscriptRecord completed = log.get(recordId);
+        assertNotNull(completed);
+        assertEquals(com.opencodebuddy.transcript.TranscriptRecord.Status.COMPLETE, completed.status());
+        assertEquals(1, completed.parts().size());
+        assertEquals("summary text", completed.parts().get(0).get("text").getAsString());
+        assertEquals(2, wakes.get());
+    }
 }
 

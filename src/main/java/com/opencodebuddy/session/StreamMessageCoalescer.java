@@ -64,8 +64,10 @@ public class StreamMessageCoalescer {
     private final Object lock = new Object();
     private final Alarm updateAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD);
     private final Alarm heartbeatAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD);
+    private final Alarm transcriptAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD);
     private volatile boolean streamActive = false;
     private volatile boolean updateScheduled = false;
+    private volatile boolean transcriptPublishScheduled = false;
     private volatile long lastUpdateAtMs = 0L;
     private volatile long updateSequence = 0L;
     // Written from the pooled thread in sendToWebView, read from EDT/schedulePush via
@@ -337,6 +339,12 @@ public class StreamMessageCoalescer {
         } catch (Exception e) {
             LOG.warn("Failed to dispose heartbeat alarm: " + e.getMessage());
         }
+        try {
+            transcriptAlarm.cancelAllRequests();
+            transcriptAlarm.dispose();
+        } catch (Exception e) {
+            LOG.warn("Failed to dispose transcript publish alarm: " + e.getMessage());
+        }
     }
 
     /**
@@ -408,6 +416,60 @@ public class StreamMessageCoalescer {
                 schedulePush();
             }
         }, delayMs);
+    }
+
+    /**
+     * Write the prompt's record as soon as the daemon names it.
+     *
+     * <p>The daemon already returns the user message id. Waiting for a second
+     * record fact, or reconstructing a local bubble in the view, creates a
+     * second source and a text-matching cleanup. This upserts the authoritative
+     * row and publishes its stage in the same turn.</p>
+     */
+    public void recordUserMessage(String messageId, String content) {
+        OpencodeSession owner = callbackTarget.getSession();
+        if (owner == null) {
+            return;
+        }
+        TranscriptLog log = owner.getTranscriptLog();
+        if (log == null) {
+            return;
+        }
+        log.upsertUserMessage(messageId, content);
+        requestTranscriptPublish();
+    }
+
+    /**
+     * Publish ledger changes without waiting for a legacy snapshot.
+     *
+     * <p>Record facts update the ledger on their own. The stage must follow the
+     * fact, not the old `updateMessages` cadence: a user prompt has no live
+     * assistant row to carry it, so coupling the two is what made a sent bubble
+     * wait for an answer that might never come.</p>
+     */
+    public void requestTranscriptPublish() {
+        if (callbackTarget.isDisposed()) {
+            return;
+        }
+        synchronized (lock) {
+            if (transcriptPublishScheduled) {
+                return;
+            }
+            transcriptPublishScheduled = true;
+        }
+        transcriptAlarm.addRequest(() -> {
+            synchronized (lock) {
+                transcriptPublishScheduled = false;
+            }
+            OpencodeSession owner = callbackTarget.getSession();
+            if (owner == null) {
+                return;
+            }
+            String target = sessionId != null && !sessionId.isBlank()
+                    ? sessionId
+                    : owner.getSessionId();
+            publishTranscript(owner, target);
+        }, 50);
     }
 
     /**

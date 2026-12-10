@@ -10,6 +10,7 @@ import com.intellij.openapi.project.Project;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * Owns message-send orchestration while OpencodeSession remains the public session facade.
@@ -25,6 +26,8 @@ public class SessionSendService {
     private final SessionContextService contextService;
     private final OpenCodeSDKBridge bridge;
     private final TabStreamRouter streamRouter;
+    /** Receives the daemon's request id once the send is on the wire. */
+    private volatile Consumer<String> requestIdListener;
 
     public SessionSendService(
             Project project,
@@ -40,6 +43,10 @@ public class SessionSendService {
         this.bridge = bridge;
         this.contextService = contextService;
         this.streamRouter = streamRouter;
+    }
+
+    public void setRequestIdListener(Consumer<String> listener) {
+        this.requestIdListener = listener;
     }
 
     public void prepareContextCollector(EditorContextCollector contextCollector, boolean autoOpenFileEnabled) {
@@ -237,7 +244,8 @@ public class SessionSendService {
                 agentForSend,
                 commandName,
                 commandArguments,
-                handler
+                handler,
+                requestIdListener
         ).thenApply(result -> null);
     }
 

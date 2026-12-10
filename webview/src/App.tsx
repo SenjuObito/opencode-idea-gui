@@ -4,6 +4,7 @@ import HistoryView from './components/history/HistoryView';
 import SettingsView from './components/settings';
 import { sendHostCommand, sendSessionCommand, sendWindowCommand } from './utils/bridge';
 import { createTabId, getTabStore } from './store/tabStore';
+import { messagesFromRecordDoc } from './store/recordDocAdapter';
 import { copyViaHost } from './utils/copyUtils';
 import { registerHostEvents, unregisterHostEvents } from './utils/hostEventRegistry';
 import { preloadSlashCommands } from './components/ChatInputBox/providers';
@@ -1322,7 +1323,9 @@ const App = () => {
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onExportTab={(tab) => {
-          const tabMessages = tab.id === activeTabId ? messages : tab.transcript.getSnapshot();
+          const tabMessages = tab.id === activeTabId
+            ? messages
+            : (tab.recordDoc ? messagesFromRecordDoc(tab.recordDoc) : []);
           const title = tab.title || t('common.newSession', { defaultValue: '新会话' });
           const md = convertMessagesToMarkdown(tabMessages, title);
           // The host opens the save dialog and writes the file, then shows the

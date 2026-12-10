@@ -680,9 +680,10 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
         if (isInactive()) {
             return;
         }
-        publish("message.uuid.patched", getTargetSessionId(), b -> b
-                .field("content", content)
-                .field("uuid", uuid));
+        // The daemon has just named the prompt's record. Write it into the one
+        // authoritative ledger immediately; the view must not keep a second
+        // copy or match prompts by text.
+        streamCoalescer.recordUserMessage(uuid, content);
     }
 
     @Override

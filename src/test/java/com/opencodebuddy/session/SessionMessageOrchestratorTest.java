@@ -217,17 +217,24 @@ public class SessionMessageOrchestratorTest {
         );
 
         orchestrator.loadFromServer().join();
+
+        com.opencodebuddy.transcript.TranscriptLog ledger =
+                new com.opencodebuddy.transcript.TranscriptLog();
+        orchestrator.setTranscriptLog(ledger);
+        AtomicInteger transcriptPublications = new AtomicInteger();
+        orchestrator.setTranscriptPublisher(transcriptPublications::incrementAndGet);
+
         orchestrator.loadEarlierPage().join();
 
         assertEquals(4, state.getMessages().size());
         assertEquals("Older question", state.getMessages().get(0).content);
         assertEquals("Newest question", state.getMessages().get(2).content);
 
-        assertEquals(1, callback.prependedPages.size());
-        JsonArray prepended = JsonParser.parseString(callback.prependedPages.get(0)).getAsJsonArray();
-        assertEquals(2, prepended.size());
-        assertEquals("Older question",
-                prepended.get(0).getAsJsonObject().get("content").getAsString());
+        // The ledger is the only view source now: the page publishes a
+        // transcript frame instead of a legacy message snapshot.
+        assertEquals(1, transcriptPublications.get());
+        assertTrue(callback.prependedPages.isEmpty());
+        assertFalse(ledger.hasEarlier());
 
         JsonObject window = lastHistoryWindow(callback);
         assertNotNull(window);
@@ -235,10 +242,10 @@ public class SessionMessageOrchestratorTest {
         assertEquals(4, window.get("loadedCount").getAsInt());
         assertEquals(2, window.get("loadedTurns").getAsInt());
 
-        // 再点一次没有更早的页：不得发出第二个请求，也不得再前插。
+        // 再点一次没有更早的页：不得发出第二个请求，也不得再发布账本。
         orchestrator.loadEarlierPage().join();
         assertEquals(2, historyAccess.transcriptPageRequests.get());
-        assertEquals(1, callback.prependedPages.size());
+        assertEquals(1, transcriptPublications.get());
     }
 
     private static JsonObject lastHistoryWindow(RecordingCallback callback) {

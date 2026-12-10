@@ -42,6 +42,12 @@ public class OpenCodeMessageHandler implements MessageCallback {
      */
     private final TranscriptLog transcriptLog;
 
+    /** Wakes the tab's stage publisher after a ledger mutation. */
+    private volatile Runnable transcriptFactListener;
+
+    /** Stable ledger row id for the running compaction card. */
+    private String compactionRecordID;
+
     /** Content accumulator for the current assistant message. */
     private final StringBuilder assistantContent = new StringBuilder();
 
@@ -81,6 +87,23 @@ public class OpenCodeMessageHandler implements MessageCallback {
         this.transcriptLog = transcriptLog;
     }
 
+    /**
+     * Register the tab's sink for "a record fact changed the ledger".
+     *
+     * <p>Kept separate from construction because the router owns the output
+     * pipeline and attaches it after the handler exists.</p>
+     */
+    public void setTranscriptFactListener(Runnable listener) {
+        this.transcriptFactListener = listener;
+    }
+
+    private void notifyTranscriptFact() {
+        Runnable listener = transcriptFactListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+
     @Override
     public void onMessage(String type, String content) {
         LOG.debug("OpenCodeMessageHandler.onMessage: type=" + type
@@ -94,6 +117,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
             case "part" -> handlePart(content);
             case "part_delta" -> handlePartDelta(content);
             case "record_removed" -> handleRecordRemoved(content);
+            case "turn_start" -> handleTurnStart(content);
             case "assistant" -> handleAssistantMessage(content);
             case "user" -> handleUserMessage(content);
             case "session_id" -> handleSessionId(content);
@@ -300,6 +324,26 @@ public class OpenCodeMessageHandler implements MessageCallback {
         return sequenceGapCount;
     }
 
+    /**
+     * The daemon named the prompt turn before the engine answered. Move the
+     * host's provisional prompt row to that identity, preserving its content.
+     */
+    private void handleTurnStart(String jsonContent) {
+        if (transcriptLog == null || jsonContent == null || jsonContent.isBlank()) {
+            return;
+        }
+        try {
+            JsonObject payload = com.google.gson.JsonParser.parseString(jsonContent.trim()).getAsJsonObject();
+            String requestId = stringOrNull(payload, "requestId");
+            String turnID = stringOrNull(payload, "turnID");
+            if (transcriptLog.adoptPendingUserMessage(requestId, turnID)) {
+                notifyTranscriptFact();
+            }
+        } catch (Exception e) {
+            LOG.debug("[Transcript] malformed turn-start fact: " + e.getMessage());
+        }
+    }
+
     private void handleRecord(String jsonContent) {
         if (transcriptLog == null || jsonContent == null || jsonContent.isBlank()) {
             return;
@@ -316,7 +360,17 @@ public class OpenCodeMessageHandler implements MessageCallback {
             if (!record.has("turnId") && engineTurnId > 0) {
                 record.addProperty("turnId", engineTurnId);
             }
+            // The engine's first user record of a send retires the host's
+            // provisional row. Chat is serial per tab, so it is the oldest
+            // unconfirmed prompt; no text matching is involved.
+            if ("user".equals(stringOrNull(record, "role"))) {
+                String recordId = stringOrNull(record, "id");
+                if (recordId != null) {
+                    transcriptLog.confirmPendingUserMessage(recordId);
+                }
+            }
             transcriptLog.upsert(record);
+            notifyTranscriptFact();
         } catch (Exception e) {
             LOG.debug("[Transcript] malformed record fact: " + e.getMessage());
         }
@@ -341,6 +395,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
                 return;
             }
             transcriptLog.mergePart(owner, part);
+            notifyTranscriptFact();
         } catch (Exception e) {
             LOG.debug("[Transcript] malformed part fact: " + e.getMessage());
         }
@@ -363,6 +418,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
                 return;
             }
             transcriptLog.appendDelta(messageID, partID, kind != null ? kind : "text", text);
+            notifyTranscriptFact();
         } catch (Exception e) {
             LOG.debug("[Transcript] malformed part delta fact: " + e.getMessage());
         }
@@ -385,6 +441,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
                 }
             }
             transcriptLog.remove(removed);
+            notifyTranscriptFact();
         } catch (Exception e) {
             LOG.debug("[Transcript] malformed removal fact: " + e.getMessage());
         }
@@ -1003,9 +1060,10 @@ public class OpenCodeMessageHandler implements MessageCallback {
         // same compaction and the post-compaction segment may already exist.
         if (!state.hasActiveCompaction()) {
             resetStreamingAccumulator();
+            compactionRecordID = "compaction-" + java.util.UUID.randomUUID();
         }
-        state.beginCompaction(reason, engineId);
-        publishCompactionChange();
+        Message message = state.beginCompaction(reason, engineId);
+        publishCompactionChange(message);
     }
 
     /** Write a terminal state (engine event or command-plane RPC result). */
@@ -1017,16 +1075,52 @@ public class OpenCodeMessageHandler implements MessageCallback {
             JsonObject tokens,
             String reason,
             Long startedAt) {
-        state.finishCompaction(status, id, summary, error, tokens, reason, startedAt);
-        publishCompactionChange();
+        if (compactionRecordID == null) {
+            compactionRecordID = "compaction-" + java.util.UUID.randomUUID();
+        }
+        Message message = state.finishCompaction(status, id, summary, error, tokens, reason, startedAt);
+        publishCompactionChange(message);
     }
 
-    private void publishCompactionChange() {
+    private void publishCompactionChange(Message message) {
         state.updateLastModifiedTime();
-        callbackHandler.notifyMessageUpdate(state.getMessages());
-        // Flush now: the sealed assistant and the compaction record must reach
-        // the view before the first post-compaction delta.
-        callbackHandler.notifyFlushMessageUpdate();
+        if (transcriptLog == null) {
+            callbackHandler.notifyMessageUpdate(state.getMessages());
+            callbackHandler.notifyFlushMessageUpdate();
+            return;
+        }
+        if (message == null || compactionRecordID == null) {
+            return;
+        }
+        JsonObject meta = message.compaction != null ? message.compaction : new JsonObject();
+        String status = valueOf(meta, "status");
+        boolean failed = "failed".equals(status);
+        long startedAt = nullableLong(meta, "startedAt") != null
+                ? nullableLong(meta, "startedAt") : message.timestamp;
+        Long completedAt = nullableLong(meta, "completedAt");
+        JsonObject record = new JsonObject();
+        record.addProperty("id", compactionRecordID);
+        record.addProperty("role", "compaction");
+        record.addProperty("createdAt", startedAt);
+        if (completedAt != null) {
+            record.addProperty("completedAt", completedAt);
+        }
+        record.addProperty("status", failed ? "error"
+                : "in_progress".equals(status) ? "streaming" : "complete");
+        record.addProperty("summary", true);
+        if (meta.has("tokens") && meta.get("tokens").isJsonObject()) {
+            record.add("tokens", meta.getAsJsonObject("tokens").deepCopy());
+        }
+        JsonArray parts = new JsonArray();
+        JsonObject part = new JsonObject();
+        part.addProperty("id", compactionRecordID + ":summary");
+        part.addProperty("type", "text");
+        String text = failed ? valueOf(meta, "error") : (message.content == null ? "" : message.content);
+        part.addProperty("text", text);
+        parts.add(part);
+        record.add("parts", parts);
+        transcriptLog.upsert(record);
+        notifyTranscriptFact();
     }
 
     private boolean isOwnCompaction(JsonObject payload) {

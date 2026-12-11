@@ -30,6 +30,7 @@
   },
   "chat": {
     "renameSession": "重新命名",
+    "closeTab": "關閉分頁",
     "closeOtherTabs": "關閉其他分頁",
     "closeAllTabs": "關閉所有分頁",
     "closeTabsToLeft": "關閉左側分頁",

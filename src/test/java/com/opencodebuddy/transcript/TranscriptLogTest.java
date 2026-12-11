@@ -424,4 +424,46 @@ public class TranscriptLogTest {
         Assert.assertEquals(TranscriptRecord.Status.COMPLETE, log.get("a1").status());
         Assert.assertEquals(40L, log.get("a1").completedAt());
     }
+
+    @Test
+    public void trimFromDropsTheBoundaryAndEveryLaterRecord() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "user", 10));
+        log.upsert(record("m2", "assistant", 20));
+        log.upsert(record("m3", "user", 30));
+        log.upsert(record("m4", "assistant", 40));
+        log.drainChanges();
+
+        Assert.assertTrue(log.trimFrom("m3"));
+        Assert.assertEquals(List.of("m1", "m2"), List.copyOf(log.ids()));
+
+        TranscriptLog.Changes changes = log.drainChanges();
+        Assert.assertEquals(List.of("m3", "m4"), changes.removed());
+    }
+
+    @Test
+    public void trimFromAnUnknownBoundaryIsANoOp() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "user", 10));
+        log.drainChanges();
+
+        Assert.assertFalse(log.trimFrom("missing"));
+        Assert.assertFalse(log.trimFrom(""));
+        Assert.assertFalse(log.trimFrom(null));
+        Assert.assertEquals(List.of("m1"), List.copyOf(log.ids()));
+    }
+
+    @Test
+    public void aPromptWrittenAfterTheTrimSurvivesTheRevertCleanup() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "user", 10));
+        log.upsert(record("m2", "assistant", 20));
+        log.upsert(record("m3", "user", 30));
+        log.drainChanges();
+
+        Assert.assertTrue(log.trimFrom("m3"));
+        log.beginPendingUserMessage("req-1", "local-req-1", "hi");
+
+        Assert.assertEquals(List.of("m1", "m2", "local-req-1"), List.copyOf(log.ids()));
+    }
 }

@@ -823,6 +823,32 @@ public class OpencodeSession {
             String requestedDshPreset,
             boolean autoOpenFileEnabled
     ) {
+        return send(input, attachments, agentPrompt, fileTagPaths, requestedPermissionMode,
+                requestedReasoningEffort, requestedCodexFastMode, requestedDshPreset,
+                autoOpenFileEnabled, null);
+    }
+
+    /**
+     * Send a message and record its prompt row only after the pending revert
+     * has been applied to both message owners.
+     *
+     * <p>The prompt is a new fact, not part of the old turn the revert trim
+     * removes. Passing its request id through the send boundary lets the
+     * ledger write the row after {@code trimFrom}, so the trim cannot delete
+     * the message that is being sent right now.</p>
+     */
+    public CompletableFuture<Void> send(
+            String input,
+            List<Attachment> attachments,
+            String agentPrompt,
+            List<String> fileTagPaths,
+            String requestedPermissionMode,
+            String requestedReasoningEffort,
+            String requestedCodexFastMode,
+            String requestedDshPreset,
+            boolean autoOpenFileEnabled,
+            String requestId
+    ) {
         lastTurnStartedAtMillis = System.currentTimeMillis();
         // Reset the manual-interrupt flag at the start of a new turn so that
         // a fresh send is not mistaken for a user-initiated stop.
@@ -831,6 +857,10 @@ public class OpencodeSession {
         String normalizedInput = (input != null) ? input.trim() : "";
         Message userMessage = contextService.buildUserMessage(normalizedInput, attachments);
         sendService.updateSessionStateForSend(userMessage, normalizedInput);
+        // The current prompt is a new fact, not part of the old turn the revert
+        // trim just removed. Write its ledger row only after the trim, or the
+        // trim would delete the row for this very send.
+        recordPendingUserMessage(requestId, input);
 
         final String finalAgentPrompt = agentPrompt;
         final List<String> finalFileTagPaths = fileTagPaths;

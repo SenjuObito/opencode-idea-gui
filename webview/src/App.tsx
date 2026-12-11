@@ -516,33 +516,15 @@ const App = () => {
   }, [messages, getMessageId]);
 
   /**
-   * Commits the staged rollback when user submits a new prompt or executes a command:
-   * Truncates message list, clears revert boundary, and removes placeholder bar.
+   * Consume the staged rollback when the user submits a new prompt or command.
+   *
+   * <p>The message facts belong to the host: it trims the revert boundary from
+   * the transcript ledger and publishes a `transcript.stage` drop. The webview
+   * only clears the UI boundary, so clearing it cannot expose a stale local
+   * copy of the voided turn.</p>
    */
   const consumeRevertBoundary = useCallback(() => {
-    const boundaryId = revertBoundaryIdRef.current;
-    if (!hasRevertStateRef.current && !boundaryId) return;
-    let idx = -1;
-    if (boundaryId && boundaryId !== 'latest') {
-      idx = messages.findIndex((m) => getMessageId(m) === boundaryId);
-    }
-    if (idx < 0) {
-      for (let i = messages.length - 1; i >= 0; i--) {
-        const m = messages[i];
-        if (m.type === 'user' && !m.content?.includes('[tool_result]')) {
-          idx = i;
-          break;
-        }
-      }
-    }
-    if (idx >= 0) {
-      getTabStore().mutateActiveTranscript((transcript) => {
-        transcript.truncateAt(idx);
-      });
-    }
-    // The boundary is consumed even when the local transcript no longer holds
-    // the message (the host already trimmed it). Clear the per-tab copy
-    // unconditionally so a tab snapshot cannot restore the old bar.
+    if (!hasRevertStateRef.current && !revertBoundaryIdRef.current) return;
     const activeTabId = getTabStore().getActiveTabId();
     if (activeTabId) {
       getTabStore().updateTab(activeTabId, (tab) => {
@@ -550,7 +532,7 @@ const App = () => {
       });
     }
     applyRevertState(false);
-  }, [messages, getMessageId, applyRevertState]);
+  }, [applyRevertState]);
 
   /**
    * Send the revert/unrevert bridge event. Caller must have settled any

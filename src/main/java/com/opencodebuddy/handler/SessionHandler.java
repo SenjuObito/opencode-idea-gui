@@ -458,12 +458,13 @@ public class SessionHandler extends BaseMessageHandler {
                 OpencodeNotifier.setWaiting(project);
             }
 
-            // [FIX] Pass agent prompt and file tags directly to session
-            targetSession.recordPendingUserMessage(finalRequestId, finalPrompt);
-            targetSession.send(finalPrompt, finalAgentPrompt, finalFileTagPaths,
+            // [FIX] Pass agent prompt and file tags directly to session. The
+            // prompt row is written inside send(), after the revert trim, so
+            // the trim cannot delete the message that is being sent now.
+            targetSession.send(finalPrompt, null, finalAgentPrompt, finalFileTagPaths,
                             finalRequestedPermissionMode, finalRequestedReasoningEffort,
                             finalRequestedCodexFastMode, finalRequestedDshPreset,
-                            finalAutoOpenFileEnabled)
+                            finalAutoOpenFileEnabled, finalRequestId)
                 .thenRun(() -> {
                     // Claude now triggers success on actual stream_end callback.
                     // Codex has no stream_end event, keep success trigger at completion.
@@ -734,12 +735,12 @@ public class SessionHandler extends BaseMessageHandler {
                 OpencodeNotifier.setWaiting(project);
             }
 
-            // [FIX] Pass agent prompt and file tags directly to session
-            targetSession.recordPendingUserMessage(requestId, prompt);
+            // [FIX] Pass agent prompt and file tags directly to session. The
+            // prompt row is written inside send(), after the revert trim.
             targetSession.send(prompt, attachments, finalAgentPrompt, finalFileTagPaths,
                             finalRequestedPermissionMode, finalRequestedReasoningEffort,
                             finalRequestedCodexFastMode, finalRequestedDshPreset,
-                            finalAutoOpenFileEnabled)
+                            finalAutoOpenFileEnabled, requestId)
                 .thenRun(() -> {
                     // Claude now triggers success on actual stream_end callback.
                     // Codex has no stream_end event, keep success trigger at completion.

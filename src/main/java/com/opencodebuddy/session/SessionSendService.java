@@ -4,6 +4,7 @@ import com.opencodebuddy.settings.OpenCodeBuddySettingsService;
 import com.opencodebuddy.notifications.OpencodeNotifier;
 import com.opencodebuddy.provider.opencode.OpenCodeSDKBridge;
 import com.opencodebuddy.tab.TabStreamRouter;
+import com.opencodebuddy.transcript.TranscriptLog;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.project.Project;
@@ -57,11 +58,27 @@ public class SessionSendService {
     public void updateSessionStateForSend(OpencodeSession.Message userMessage, String normalizedInput) {
         // A pending revert is applied by the server at the start of this very
         // prompt (SessionRevert.cleanup drops everything from the revert point
-        // onward). Trim the same range locally BEFORE publishing, so the snapshot
-        // the webview receives never re-introduces the voided turn — otherwise
-        // those messages reappear until the message.removed events land.
+        // onward). Capture the boundary before clearing it: both message owners
+        // must be trimmed, not just the legacy snapshot.
+        SessionState.RevertState revert = state.getRevertState();
+        String revertBoundaryId = revert != null ? revert.messageId : null;
+        // Trim the legacy snapshot first, so the update published below never
+        // re-introduces the voided turn.
         if (state.trimMessagesFromRevertBoundary()) {
             LOG.info("[Revert] Trimmed session state from the revert boundary before send");
+        }
+        // The ledger is the view's render source. Without the same trim, the
+        // cleared boundary exposes the stale rows and the old cards reappear.
+        // Publish immediately instead of waiting for the next stream delta.
+        if (revertBoundaryId != null && !revertBoundaryId.isBlank()) {
+            TranscriptLog transcriptLog = streamRouter.getTranscriptLog();
+            if (transcriptLog != null && transcriptLog.trimFrom(revertBoundaryId)) {
+                LOG.info("[Revert] Trimmed transcript ledger from the revert boundary before send");
+                StreamMessageCoalescer coalescer = streamRouter.getCoalescer();
+                if (coalescer != null) {
+                    coalescer.requestTranscriptPublish();
+                }
+            }
         }
         // The prompt consumes the staged revert. Clear the host-side fact in the
         // same boundary as the trim and tell the webview before publishing the

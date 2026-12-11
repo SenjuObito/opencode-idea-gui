@@ -40,3 +40,12 @@
 - **派生值不落 store**：能从事实（`messages`、`transcript`、`recordDoc`）算出的 UI 输出，不在 effect 里写回 tab/store；切 tab 时按新 active tab 重算（例如 `filteredFileChanges`）。
 - **effect 不写 store 快照**：tab 的切换边界状态由 `saveCurrentTabSnapshot` / `selectTab` 复制；渲染期 effect 只镜像稳定的用户选择标量（model、mode、effort、usage），不得依赖每次渲染新建的数组或对象。
 - **稳定快照契约**：store 的读取方法（`getSnapshot`、`localMessages`、`errorMessages`、投影 adapter）在内容不变时必须返回同一引用，供 React memo 与下游缓存使用；不要在 provider 里做投影缓存，缓存属于 owner/adapter 层。
+
+### 会话事实与撤回终态
+- **会话事实只由宿主收敛**：撤回、删除、截断等消息事实由宿主账本（IDEA `TranscriptLog` / VS Code `transcriptLog`）维护并发布 `transcript.stage`；webview 只消费 `transcript.open/stage/pull` 投影，不得在本地裁剪 `recordDoc` 或维护第二份消息列表来“猜”服务端终态。
+- **发送边界同步顺序**：发送新 prompt 前，宿主按服务端确定的 revert boundary 依次执行：保存 `boundaryId` → 裁 `SessionState.messages` → `TranscriptLog.trimFrom(boundaryId)` → `requestTranscriptPublish()` → 清 `revertState` 并通知 webview。顺序不得颠倒，确保 `transcript.stage` 的 `drop` 由宿主事实驱动。
+- **清理旧事实先于写入新事实**：`recordPendingUserMessage` / `beginPendingUserMessage` 必须在 revert 裁剪完成后才写当前 prompt；当前 prompt 不属于旧 turn，不能靠 `trimFrom` 识别或保留 pending。
+- **webview 只清 UI 边界**：`consumeRevertBoundary` 只清 `revertBoundaryId` 和 tab 的 UI 状态，不裁剪消息；占位条与旧卡片是否消失，由宿主 `transcript.stage` 的 `drop` 驱动。
+- **v1/v2 一致**：v1 的 prompt 自动 cleanup 与 v2 的 `/revert/commit` 必须走同一宿主同步路径；不得只在某一协议或某一端修复。
+- **失败兜底**：ledger 找不到 boundary 时 no-op，由权威 `message.removed` / 全量 `transcript.open` 纠正；不允许用 UI 猜测补齐。
+- **双份事实收敛**：`SessionState.messages` 与 `TranscriptLog` 不得长期各维护一套会话事实；新增消息路径必须同步两者，后续应让 `SessionState.messages` 成为 ledger 的投影。

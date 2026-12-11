@@ -404,6 +404,30 @@ public final class TranscriptLog {
         }
     }
 
+    /**
+     * Drop a revert boundary and every record after it.
+     *
+     * <p>The engine deletes the reverted tail when a staged v2 revert is
+     * committed or when a v1 prompt starts. Applying that fact only to the
+     * legacy message list leaves the ledger (the view's render source) holding
+     * the voided rows, so clearing the boundary makes the old cards reappear.
+     * A boundary that is not in this ledger is a no-op: the authoritative
+     * {@code message.removed} or a full document will correct the view.</p>
+     *
+     * @return {@code true} when the boundary was present and rows were removed
+     */
+    public synchronized boolean trimFrom(String boundaryId) {
+        if (boundaryId == null || boundaryId.isBlank()) {
+            return false;
+        }
+        int index = order.indexOf(boundaryId);
+        if (index < 0) {
+            return false;
+        }
+        remove(new LinkedHashSet<>(order.subList(index, order.size())));
+        return true;
+    }
+
     /** Prepend an older page of engine entries ({@code {info, parts}}). */
     public synchronized int prependEngineEntries(List<JsonObject> entries, boolean earlier) {
         if (entries == null || entries.isEmpty()) {

@@ -1,8 +1,17 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ToastAction, ToastMessage } from '../components/Toast';
 import type { SettingsTab } from '../components/settings/SettingsSidebar';
 import type { ContextInfo, ViewMode } from '../hooks';
 import { DEFAULT_STATUS } from './MessagesContext';
+import { APP_VERSION } from '../version/version';
+import {
+  getUnseenAnnouncements,
+  markChangelogSeen,
+  shouldAutoOpenChangelog,
+} from '../version/announcements';
+
+/** Let startup settle (history/theme) before the dialog covers the screen. */
+const CHANGELOG_AUTO_OPEN_DELAY_MS = 700;
 
 export interface UIStateContextValue {
   // Navigation
@@ -25,6 +34,11 @@ export interface UIStateContextValue {
   // Misc dialogs that don't belong to useDialogManagement
   addModelDialogOpen: boolean;
   setAddModelDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+
+  // Changelog / announcement dialog
+  showChangelogDialog: boolean;
+  openChangelogDialog: () => void;
+  closeChangelogDialog: () => void;
 
   // Active editor context (file + selection)
   contextInfo: ContextInfo | null;
@@ -52,6 +66,7 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [addModelDialogOpen, setAddModelDialogOpen] = useState<boolean>(false);
+  const [showChangelogDialog, setShowChangelogDialog] = useState<boolean>(false);
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
   const [draftInput, setDraftInput] = useState<string>('');
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
@@ -82,12 +97,34 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
 
   const clearToasts = useCallback(() => { setToasts([]); }, []);
 
+  // First start after an upgrade (or the first start that sees a new
+  // announcement) opens the dialog. The delay keeps it from covering the
+  // initial history/theme render.
+  useEffect(() => {
+    if (!shouldAutoOpenChangelog(APP_VERSION)) return undefined;
+    const timer = window.setTimeout(() => setShowChangelogDialog(true), CHANGELOG_AUTO_OPEN_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const closeChangelogDialog = useCallback(() => {
+    markChangelogSeen(
+      APP_VERSION,
+      getUnseenAnnouncements().map((announcement) => announcement.id),
+    );
+    setShowChangelogDialog(false);
+  }, []);
+
+  const openChangelogDialog = useCallback(() => {
+    setShowChangelogDialog(true);
+  }, []);
+
   const value = useMemo<UIStateContextValue>(
     () => ({
       currentView, setCurrentView,
       settingsInitialTab, setSettingsInitialTab,
       toasts, addToast, dismissToast, clearToasts,
       addModelDialogOpen, setAddModelDialogOpen,
+      showChangelogDialog, openChangelogDialog, closeChangelogDialog,
       contextInfo, setContextInfo,
       draftInput, setDraftInput,
       searchOpen, setSearchOpen,
@@ -96,6 +133,7 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
       currentView, settingsInitialTab,
       toasts, addToast, dismissToast, clearToasts,
       addModelDialogOpen,
+      showChangelogDialog, openChangelogDialog, closeChangelogDialog,
       contextInfo, draftInput,
       searchOpen,
     ],

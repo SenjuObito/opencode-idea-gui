@@ -210,7 +210,10 @@
     "subagentsSection": "Subagents",
     "filesSection": "Files",
     "filesEmpty": "No matching files",
-    "manualCompacting": "Compacting conversation context..."
+    "manualCompacting": "Compacting conversation context...",
+    "openSourceBanner": "This project is guaranteed to be 100% open source and free (beware of pirated projects)",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "Open the repository on GitHub and star it"
   },
   "settings": {
     "title": "Settings",
@@ -1835,7 +1838,8 @@
     "loading": "Loading release notes…",
     "loadError": "Could not load release notes",
     "empty": "No release notes published yet",
-    "emptyContent": "This release has no notes"
+    "emptyContent": "This release has no notes",
+    "announcements": "Announcements"
   },
   "codexFastMode": {
     "title": "Select Codex speed mode",

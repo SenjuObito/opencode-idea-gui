@@ -39,6 +39,7 @@ export { useResetAttachmentsOnSessionChange } from './useResetAttachmentsOnSessi
 export { useSpaceKeyListener } from './useSpaceKeyListener.js';
 export { useCompositionSafeTagRendering } from './useCompositionSafeTagRendering.js';
 export { useResizableChatInputBox, computeResize } from './useResizableChatInputBox.js';
+export { useOpenSourceBannerState } from './useOpenSourceBannerState.js';
 export { useInlineHistoryCompletion } from './useInlineHistoryCompletion.js';
 export {
   useToolbarSelectorCompact,

@@ -116,7 +116,6 @@
     "streamingConnected": "{{provider}} обрабатывает запрос",
     "showEarlierMessages": "Показать предыдущие сообщения ({{count}})",
     "showEarlierTurns": "Показать предыдущие ходы: {{count}} (осталось {{remaining}})",
-
     "showEarlierConversation": "Показать предыдущую переписку",
     "loadEarlierMessages": "Загрузить предыдущие сообщения: {{count}} (осталось {{remaining}} из {{total}})",
     "loadingEarlierTurns": "Загрузка предыдущих ходов",
@@ -179,7 +178,10 @@
     "retryCopy": "Копировать снова",
     "subagentsSection": "Субагенты",
     "filesSection": "Файлы",
-    "filesEmpty": "Подходящие файлы не найдены"
+    "filesEmpty": "Подходящие файлы не найдены",
+    "openSourceBanner": "Этот проект гарантированно 100% с открытым исходным кодом и бесплатный (остерегайтесь пиратских проектов)",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "Открыть репозиторий на GitHub и поставить звезду"
   },
   "settings": {
     "title": "Настройки",
@@ -1634,7 +1636,8 @@
   "changelog": {
     "title": "Что нового",
     "close": "Понятно",
-    "page": "{{current}} / {{total}}"
+    "page": "{{current}} / {{total}}",
+    "announcements": "Объявления"
   },
   "error": {
     "providerNotConfigured": "Провайдер не настроен",

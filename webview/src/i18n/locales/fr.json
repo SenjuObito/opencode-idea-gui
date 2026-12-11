@@ -116,7 +116,6 @@
     "streamingConnected": "En train de comprendre votre question…",
     "showEarlierMessages": "Afficher {{count}} messages précédents",
     "showEarlierTurns": "Afficher {{count}} tours précédents ({{remaining}} restants)",
-
     "showEarlierConversation": "Afficher la conversation précédente",
     "loadEarlierMessages": "Charger {{count}} messages précédents ({{remaining}} sur {{total}} restants)",
     "loadingEarlierTurns": "Chargement des tours précédents",
@@ -179,7 +178,10 @@
     "retryCopy": "Copier à nouveau",
     "subagentsSection": "Sous-agents",
     "filesSection": "Fichiers",
-    "filesEmpty": "Aucun fichier correspondant"
+    "filesEmpty": "Aucun fichier correspondant",
+    "openSourceBanner": "Ce projet est garanti 100% open source et gratuit (méfiez-vous des projets piratés)",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "Ouvrir le dépôt sur GitHub et mettre une étoile"
   },
   "settings": {
     "title": "Paramètres",
@@ -1608,7 +1610,8 @@
   "changelog": {
     "title": "Nouveautés",
     "close": "Compris",
-    "page": "{{current}} / {{total}}"
+    "page": "{{current}} / {{total}}",
+    "announcements": "Annonces"
   },
   "error": {
     "providerNotConfigured": "Fournisseur non configuré",

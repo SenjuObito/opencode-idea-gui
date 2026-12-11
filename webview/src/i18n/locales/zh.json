@@ -210,7 +210,10 @@
     "subagentsSection": "子代理",
     "filesSection": "文件",
     "filesEmpty": "未找到匹配的文件",
-    "manualCompacting": "正在压缩会话上下文..."
+    "manualCompacting": "正在压缩会话上下文...",
+    "openSourceBanner": "本项目保证100%开源和免费（谨防盗版项目）",
+    "openSourceBannerStar": "点个 Star",
+    "openSourceBannerStarAria": "前往 GitHub 点 Star"
   },
   "settings": {
     "title": "设置",
@@ -1839,7 +1842,8 @@
     "loading": "正在加载更新日志…",
     "loadError": "无法加载更新日志",
     "empty": "暂无更新日志",
-    "emptyContent": "此版本暂无说明"
+    "emptyContent": "此版本暂无说明",
+    "announcements": "公告"
   },
   "codexFastMode": {
     "title": "选择 Codex 速度模式",

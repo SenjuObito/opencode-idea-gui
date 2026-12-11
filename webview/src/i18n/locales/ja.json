@@ -116,7 +116,6 @@
     "streamingConnected": "質問を理解しています…",
     "showEarlierMessages": "以前の{{count}}件のメッセージを表示",
     "showEarlierTurns": "前の{{count}}ターンを表示（残り{{remaining}}ターン）",
-
     "showEarlierConversation": "前の会話を表示",
     "loadEarlierMessages": "前の{{count}}件のメッセージを読み込む（全{{total}}件中、残り{{remaining}}件）",
     "loadingEarlierTurns": "以前の会話を読み込み中",
@@ -179,7 +178,10 @@
     "retryCopy": "再コピー",
     "subagentsSection": "サブエージェント",
     "filesSection": "ファイル",
-    "filesEmpty": "一致するファイルが見つかりません"
+    "filesEmpty": "一致するファイルが見つかりません",
+    "openSourceBanner": "このプロジェクトは100%オープンソースかつ無料を保証します（海賊版プロジェクトにご注意ください）",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "GitHub でリポジトリを開いてスター"
   },
   "settings": {
     "title": "設定",
@@ -1613,7 +1615,8 @@
   "changelog": {
     "title": "更新情報",
     "close": "了解",
-    "page": "{{current}} / {{total}}"
+    "page": "{{current}} / {{total}}",
+    "announcements": "お知らせ"
   },
   "error": {
     "providerNotConfigured": "プロバイダー未設定",

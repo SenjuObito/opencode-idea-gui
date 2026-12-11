@@ -116,7 +116,6 @@
     "streamingConnected": "질문을 이해하는 중…",
     "showEarlierMessages": "이전 메시지 {{count}}개 보기",
     "showEarlierTurns": "이전 {{count}}개 턴 표시 ({{remaining}}개 남음)",
-
     "showEarlierConversation": "이전 대화 표시",
     "loadEarlierMessages": "이전 {{count}}개 메시지 불러오기 (전체 {{total}}개 중 {{remaining}}개 남음)",
     "loadingEarlierTurns": "이전 대화를 불러오는 중",
@@ -179,7 +178,10 @@
     "retryCopy": "다시 복사",
     "subagentsSection": "하위 에이전트",
     "filesSection": "파일",
-    "filesEmpty": "일치하는 파일이 없습니다"
+    "filesEmpty": "일치하는 파일이 없습니다",
+    "openSourceBanner": "이 프로젝트는 100% 오픈소스이며 무료입니다 (유사품에 주의하세요)",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "GitHub에서 저장소를 열고 Star"
   },
   "settings": {
     "title": "설정",
@@ -1649,7 +1651,8 @@
   "changelog": {
     "title": "새로운 기능",
     "close": "확인",
-    "page": "{{current}} / {{total}}"
+    "page": "{{current}} / {{total}}",
+    "announcements": "공지사항"
   },
   "error": {
     "providerNotConfigured": "제공자가 설정되지 않았습니다",

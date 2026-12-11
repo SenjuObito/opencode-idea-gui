@@ -116,7 +116,6 @@
     "streamingConnected": "आपके प्रश्न को समझ रहा है…",
     "showEarlierMessages": "{{count}} पुराने संदेश दिखाएं",
     "showEarlierTurns": "पिछले {{count}} टर्न दिखाएँ ({{remaining}} शेष)",
-
     "showEarlierConversation": "पिछली बातचीत दिखाएँ",
     "loadEarlierMessages": "पहले के {{count}} संदेश लोड करें ({{total}} में से {{remaining}} शेष)",
     "loadingEarlierTurns": "पहले के संवाद लोड हो रहे हैं",
@@ -179,7 +178,10 @@
     "retryCopy": "फिर से कॉपी करें",
     "subagentsSection": "सबएजेंट",
     "filesSection": "फ़ाइलें",
-    "filesEmpty": "कोई मेल खाती फ़ाइल नहीं मिली"
+    "filesEmpty": "कोई मेल खाती फ़ाइल नहीं मिली",
+    "openSourceBanner": "यह प्रोजेक्ट 100% ओपन सोर्स और मुफ़्त है (नकली प्रोजेक्ट से सावधान रहें)",
+    "openSourceBannerStar": "Star",
+    "openSourceBannerStarAria": "GitHub पर रिपॉजिटरी खोलें और स्टार करें"
   },
   "settings": {
     "title": "सेटिंग्स",
@@ -1607,7 +1609,8 @@
   "changelog": {
     "title": "नया क्या है",
     "close": "समझ गया",
-    "page": "{{current}} / {{total}}"
+    "page": "{{current}} / {{total}}",
+    "announcements": "घोषणाएँ"
   },
   "error": {
     "providerNotConfigured": "प्रदाता कॉन्फ़िगर नहीं है",

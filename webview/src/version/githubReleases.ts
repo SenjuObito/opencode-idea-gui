@@ -14,6 +14,7 @@ import { CHANGELOG_DATA, type ChangelogEntry } from './changelog';
 export const GITHUB_REPO_OWNER = 'SenjuObito';
 export const GITHUB_REPO_NAME = 'opencode-idea-gui';
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}.git`;
+export const GITHUB_REPO_WEB_URL = `https://github.com/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}`;
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases`;
 /** Hard cap so a hanging request cannot leave the dialog spinning forever. */
 const RELEASES_TIMEOUT_MS = 10_000;

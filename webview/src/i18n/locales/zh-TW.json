@@ -123,7 +123,6 @@
     "streamingConnected": "AI 正在理解問題…",
     "showEarlierMessages": "顯示之前的 {{count}} 則訊息",
     "showEarlierTurns": "顯示更早的 {{count}} 輪對話（還剩 {{remaining}} 輪）",
-
     "showEarlierConversation": "顯示更早的對話",
     "loadEarlierMessages": "載入更早的 {{count}} 條訊息（共 {{total}} 條，尚餘 {{remaining}} 條）",
     "loadingEarlierTurns": "正在載入更早的對話",
@@ -186,7 +185,10 @@
     "retryCopy": "重試複製",
     "subagentsSection": "子代理",
     "filesSection": "檔案",
-    "filesEmpty": "未找到符合的檔案"
+    "filesEmpty": "未找到符合的檔案",
+    "openSourceBanner": "本專案保證100%開源和免費（謹防盜版項目）",
+    "openSourceBannerStar": "點個 Star",
+    "openSourceBannerStarAria": "前往 GitHub 點 Star"
   },
   "settings": {
     "title": "設定",
@@ -1641,7 +1643,8 @@
     "loading": "正在載入更新日誌…",
     "loadError": "無法載入更新日誌",
     "empty": "暫無更新日誌",
-    "emptyContent": "此版本暫無說明"
+    "emptyContent": "此版本暫無說明",
+    "announcements": "公告"
   },
   "codexFastMode": {
     "title": "選擇 Codex 速度模式",

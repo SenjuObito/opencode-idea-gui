@@ -354,6 +354,31 @@ public final class TabRecord {
         if (adapter != null) {
             session.setCallback(adapter);
         }
+        if (coalescer != null) {
+            coalescer.setRef(streamRef());
+        }
+    }
+
+    /**
+     * Capture this tab's identity, version and ledger as one immutable value.
+     *
+     * <p>The transport must not assemble these from separate fields: a
+     * rebind changes the session, the epoch and the ledger together, and a
+     * frame that reads them at different moments can be addressed to one tab
+     * while carrying another tab's conversation.</p>
+     */
+    public TabStreamRef streamRef() {
+        OpencodeSession current = session;
+        String canonical = sessionId != null
+                ? sessionId.value()
+                : (current != null ? current.getSessionId() : null);
+        return new TabStreamRef(
+                tabId != null ? tabId.value() : null,
+                canonical,
+                current != null ? current.getEngineEpoch() : "",
+                epoch.get(),
+                current,
+                current != null ? current.getTranscriptLog() : null);
     }
 
     /** A replaced session must not keep the outputs of the tab's old session. */

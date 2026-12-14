@@ -100,20 +100,15 @@ public final class TabSessionFactory {
 
         SessionCallbackAdapter effectiveAdapter = adapter != null ? adapter : record.getAdapter();
         StreamMessageCoalescer effectiveCoalescer = coalescer != null ? coalescer : record.getCoalescer();
-        if (effectiveAdapter != null) {
-            effectiveAdapter.setTabId(tabId.value());
-            effectiveAdapter.setSessionId(canonicalSessionId);
-        }
-        if (effectiveCoalescer != null) {
-            effectiveCoalescer.setTabId(tabId.value());
-            effectiveCoalescer.setSessionId(canonicalSessionId);
-            effectiveCoalescer.setTabEpoch(record.getEpoch());
-        }
-
         registry.bind(tabId, canonicalSessionId,
                 session,
                 effectiveAdapter,
                 effectiveCoalescer);
+        // bind() changes the session, the ledger and the epoch together. The
+        // transport gets one snapshot of all three, never field-by-field.
+        if (effectiveCoalescer != null) {
+            effectiveCoalescer.setRef(record.streamRef());
+        }
         registry.markLoadingHistory(tabId);
         return record;
     }
@@ -145,16 +140,10 @@ public final class TabSessionFactory {
         StreamMessageCoalescer coalescer = record.getCoalescer() != null ? record.getCoalescer() : host.newCoalescer(tabId);
         SessionCallbackAdapter adapter = record.getAdapter() != null ? record.getAdapter() : host.newAdapter(tabId, coalescer);
 
-        if (adapter != null) {
-            adapter.setTabId(tabId.value());
-            adapter.setSessionId(canonicalSessionId);
-        }
-        if (coalescer != null) {
-            coalescer.setTabId(tabId.value());
-            coalescer.setSessionId(canonicalSessionId);
-        }
-
         registry.bind(tabId, canonicalSessionId, session, adapter, coalescer);
+        if (coalescer != null) {
+            coalescer.setRef(record.streamRef());
+        }
         registry.markLoadingHistory(tabId);
         return record;
     }

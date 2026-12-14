@@ -1,10 +1,14 @@
 package com.opencodebuddy.tab;
 
+import com.opencodebuddy.session.OpencodeSession;
+import com.opencodebuddy.session.SessionCallbackAdapter;
+import com.opencodebuddy.session.StreamMessageCoalescer;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -186,5 +190,31 @@ public class TabRegistryTest {
 
         assertTrue(snapshot.autoOpenFileEnabled());
         assertTrue(snapshot.toJson().get("autoOpenFileEnabled").getAsBoolean());
+    }
+
+    @Test
+    public void eachBoundTabOwnsItsOwnStreamRef() {
+        TabRegistry registry = new TabRegistry();
+        OpencodeSession sessionA = new OpencodeSession(null, null);
+        OpencodeSession sessionB = new OpencodeSession(null, null);
+        StreamMessageCoalescer coalescerA = new StreamMessageCoalescer("s_a", "tab-a", null, null);
+        StreamMessageCoalescer coalescerB = new StreamMessageCoalescer("s_b", "tab-b", null, null);
+        SessionCallbackAdapter adapterA = new SessionCallbackAdapter(
+                "s_a", coalescerA, event -> { }, null, () -> true, null, "tab-a");
+        SessionCallbackAdapter adapterB = new SessionCallbackAdapter(
+                "s_b", coalescerB, event -> { }, null, () -> true, null, "tab-b");
+
+        registry.create(tab("tab-a"), "/repo");
+        registry.create(tab("tab-b"), "/repo");
+        registry.bind(tab("tab-a"), "ses_a", sessionA, adapterA, coalescerA);
+        registry.bind(tab("tab-b"), "ses_b", sessionB, adapterB, coalescerB);
+
+        assertEquals("tab-a", coalescerA.getRef().tabId());
+        assertEquals("tab-b", coalescerB.getRef().tabId());
+        assertEquals("ses_a", coalescerA.getRef().sessionId());
+        assertEquals("ses_b", coalescerB.getRef().sessionId());
+        assertSame(sessionA.getTranscriptLog(), coalescerA.getRef().ledger());
+        assertSame(sessionB.getTranscriptLog(), coalescerB.getRef().ledger());
+        assertNotSame(coalescerA.getRef().ledger(), coalescerB.getRef().ledger());
     }
 }

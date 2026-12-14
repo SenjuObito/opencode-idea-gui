@@ -11,6 +11,7 @@ import { sendSessionCommand, sendHostCommand, sendTabCommand, cardDebugLog } fro
 import { observeHostEpoch, resetHostDispatcherEpochs } from '../../utils/hostDispatcher';
 import { hostEventHandler, registerHostEvents, unregisterHostEvents } from '../../utils/hostEventRegistry';
 import { endTransition, transitionTargetFor } from '../windowCallbacks/tabTransition';
+import { ensureTranscript } from '../../store/transcriptSync';
 import type { UseSessionTabsOptions } from './types';
 import type { useTabBarState } from './useTabBarState';
 
@@ -398,6 +399,14 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
       }
 
       syncHostActiveTabTo(targetTab.id);
+
+      // Activating a tab is the one moment a view can need its document: a
+      // restored or never-opened tab has shells but no transcript. The request
+      // goes through the single entry point, and a tab that already holds a
+      // document asks nothing.
+      if (targetTab.sessionId) {
+        ensureTranscript(targetTab.id);
+      }
 
       if (currentSessionIdRef) {
         currentSessionIdRef.current = targetTab.sessionId;

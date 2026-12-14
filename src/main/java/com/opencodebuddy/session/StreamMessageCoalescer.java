@@ -56,10 +56,15 @@ public class StreamMessageCoalescer {
     // This lightweight signal keeps the frontend watchdog alive.
     private static final int HEARTBEAT_INTERVAL_MS = 10_000;       // 10s
 
-    /** The tab that owns this coalescer; stamped on every snapshot it pushes. */
-    private volatile String tabId;
-    /** Identity of this tab's incarnation. */
-    private volatile long tabEpoch;
+    /**
+     * Identity + version + content, captured together by the owning
+     * {@link com.opencodebuddy.tab.TabRecord}.
+     *
+     * <p>Never split this back into separate fields: the bug this replaced
+     * was a frame addressed to one tab while carrying another tab's ledger.</p>
+     */
+    private volatile com.opencodebuddy.tab.TabStreamRef ref =
+            com.opencodebuddy.tab.TabStreamRef.EMPTY;
 
     private final Object lock = new Object();
     private final Alarm updateAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD);
@@ -85,7 +90,6 @@ public class StreamMessageCoalescer {
     private final JsCallbackTarget callbackTarget;
     /** Where the coalescer's named events go. */
     private final TabEventSink eventSink;
-    private volatile String sessionId;
 
     /**
      * Callback interface to push data to the webview.
@@ -96,13 +100,13 @@ public class StreamMessageCoalescer {
         HandlerContext getHandlerContext();
 
         /**
-         * The session this coalescer belongs to.
+         * Legacy metadata source for targets that do not carry a session in
+         * their {@link com.opencodebuddy.tab.TabStreamRef}.
          *
-         * <p>Usage pushed after a snapshot must be read from — and attributed to —
-         * the owning session, never {@link HandlerContext#getSession()}, which
-         * follows whichever tab is on screen. Defaults to {@code null} for test
-         * targets; callers then fall back to the context only for provider/model
-         * and skip the update entirely when no session id is available.</p>
+         * <p>Never used for identity, routing or ledger selection: those come
+         * from the ref only. It exists for harnesses and for the tab-less
+         * window channel, where the provider/model and live assistant have to
+         * be read from somewhere. Defaults to {@code null}.</p>
          */
         default OpencodeSession getSession() {
             return null;
@@ -135,18 +139,23 @@ public class StreamMessageCoalescer {
             TabEventSink eventSink,
             JsCallbackTarget callbackTarget
     ) {
-        this.sessionId = sessionId;
-        this.tabId = tabId;
+        this.ref = new com.opencodebuddy.tab.TabStreamRef(
+                tabId, sessionId, "", 0L, null, null);
         this.eventSink = eventSink;
         this.callbackTarget = callbackTarget;
     }
 
-    public String getSessionId() {
-        return sessionId;
+    /** The immutable snapshot every frame is built from. */
+    public com.opencodebuddy.tab.TabStreamRef getRef() {
+        return ref;
     }
 
-    public void setSessionId(String sessionId) {
-        this.sessionId = sessionId;
+    public void setRef(com.opencodebuddy.tab.TabStreamRef next) {
+        this.ref = next != null ? next : com.opencodebuddy.tab.TabStreamRef.EMPTY;
+    }
+
+    public String getSessionId() {
+        return ref.sessionId();
     }
 
     /**
@@ -158,16 +167,12 @@ public class StreamMessageCoalescer {
      * looking the owner up by session id.</p>
      */
     public String getTabId() {
-        return tabId;
+        return ref.tabId();
     }
 
-    public void setTabId(String tabId) {
-        this.tabId = tabId;
-    }
-
-    /** Identity of this tab's incarnation; bumped when the tab is rebuilt. */
-    public void setTabEpoch(long tabEpoch) {
-        this.tabEpoch = tabEpoch;
+    /** The epoch stamped on every transcript frame this coalescer publishes. */
+    public long getTabEpoch() {
+        return ref.tabEpoch();
     }
 
     /**
@@ -194,7 +199,7 @@ public class StreamMessageCoalescer {
      * @return the session id, or {@code null} before it has been resolved
      */
     private String getTargetSessionId() {
-        return sessionId != null && !sessionId.isBlank() ? sessionId : null;
+        return ref.routableSessionId();
     }
 
     /** One-shot warning so a frame with no identity is visible instead of silent. */
@@ -427,11 +432,7 @@ public class StreamMessageCoalescer {
      * row and publishes its stage in the same turn.</p>
      */
     public void recordUserMessage(String messageId, String content) {
-        OpencodeSession owner = callbackTarget.getSession();
-        if (owner == null) {
-            return;
-        }
-        TranscriptLog log = owner.getTranscriptLog();
+        TranscriptLog log = ref.ledger();
         if (log == null) {
             return;
         }
@@ -457,18 +458,15 @@ public class StreamMessageCoalescer {
             }
             transcriptPublishScheduled = true;
         }
+        // Capture the owning tab's snapshot when the publish is requested. A
+        // later rebind must not retroactively change which tab/ledger this
+        // frame belongs to.
+        final com.opencodebuddy.tab.TabStreamRef snapshot = ref;
         transcriptAlarm.addRequest(() -> {
             synchronized (lock) {
                 transcriptPublishScheduled = false;
             }
-            OpencodeSession owner = callbackTarget.getSession();
-            if (owner == null) {
-                return;
-            }
-            String target = sessionId != null && !sessionId.isBlank()
-                    ? sessionId
-                    : owner.getSessionId();
-            publishTranscript(owner, target);
+            publishTranscript(snapshot);
         }, 50);
     }
 
@@ -480,20 +478,22 @@ public class StreamMessageCoalescer {
      * applies the stage; a view that has none (or an older epoch) asks for an
      * open. There is no "assume the client has it" path.</p>
      */
-    private void publishTranscript(OpencodeSession owner, String targetSession) {
-        if (owner == null) {
-            return;
-        }
-        TranscriptLog log = owner.getTranscriptLog();
+    private void publishTranscript(com.opencodebuddy.tab.TabStreamRef snapshot) {
+        final com.opencodebuddy.tab.TabStreamRef captured = snapshot != null ? snapshot : ref;
+        TranscriptLog log = captured.ledger();
         if (log == null) {
             return;
         }
-        log.syncError(currentErrorText(owner));
+        OpencodeSession owner = captured.session();
+        if (owner != null) {
+            log.syncError(currentErrorText(owner));
+        }
         boolean full = log.consumeFullReload();
         TranscriptLog.Changes changes = log.drainChanges();
-        final String tab = tabId;
-        final String engineEpoch = owner.getEngineEpoch();
-        final long tabEpoch = this.tabEpoch;
+        final String tab = captured.tabId();
+        final String targetSession = captured.routableSessionId();
+        final String engineEpoch = captured.engineEpoch();
+        final long tabEpoch = captured.tabEpoch();
         if (full) {
             final java.util.List<com.google.gson.JsonObject> allRecords = log.toJson();
             final String fullJson = new com.google.gson.Gson().toJson(allRecords);
@@ -603,7 +603,14 @@ public class StreamMessageCoalescer {
         // Confirmed history and the draft are different facts. The draft is
         // read at serialization time (the final frame clears it, which is how
         // the webview learns the draft has been committed).
-        OpencodeSession owner = callbackTarget.getSession();
+        //
+        // Identity, version and ledger come from `ref` alone. The fallback to
+        // the callback target is only for legacy metadata (live assistant and
+        // provider/model) when a harness constructs a coalescer without a
+        // session object; it can never change which tab or ledger is published.
+        final com.opencodebuddy.tab.TabStreamRef snapshot = ref;
+        OpencodeSession refOwner = snapshot.session();
+        final OpencodeSession owner = refOwner != null ? refOwner : callbackTarget.getSession();
         OpencodeSession.Message candidateLive = owner != null ? owner.getState().getLiveAssistant() : null;
         SessionState.MessageWindow window = SessionState.projectWindow(messages, candidateLive);
         final List<OpencodeSession.Message> confirmed = window.confirmed();
@@ -709,8 +716,8 @@ public class StreamMessageCoalescer {
                     // which vanished as soon as the assistant placeholder landed.
                     // Only a frame that can name neither a tab nor a session is
                     // unattributable, and only that one is dropped.
-                    final String targetSession = getTargetSessionId();
-                    final boolean hasTab = tabId != null && !tabId.isBlank();
+                    final String targetSession = snapshot.routableSessionId();
+                    final boolean hasTab = snapshot.hasTab();
                     if (targetSession == null && !hasTab) {
                         warnUnattributedOnce();
                         if (afterSendOnEdt != null) {
@@ -732,14 +739,14 @@ public class StreamMessageCoalescer {
                     // Dual-write the record-level transcript beside the legacy
                     // snapshot/tail. The view keeps both during the migration;
                     // `open` resets a view, `stage` folds one drain of facts.
-                    if (owner != null && owner.getTranscriptLog() != null) {
-                        publishTranscript(owner, targetSession);
+                    if (snapshot.ledger() != null) {
+                        publishTranscript(snapshot);
                     } else {
                         // No ledger (legacy harness/bootstrap): keep the old frame
                         // so the caller still sees the window.
                         publish("message.snapshot", b -> b
                                 .session(targetSession)
-                                .tab(tabId)
+                                .tab(snapshot.tabId())
                                 .field("messages", messagesJson)
                                 .json("live", liveJson)
                                 .field("sequence", pushSequence));
@@ -782,7 +789,7 @@ public class StreamMessageCoalescer {
                 return;
             }
             try {
-                publish("turn.heartbeat", b -> b.session(getTargetSessionId()).tab(tabId));
+                publish("turn.heartbeat", b -> b.session(getTargetSessionId()).tab(ref.tabId()));
                 if (LOG.isDebugEnabled()) {
                     LOG.debug("[Heartbeat] Sent streaming heartbeat to frontend");
                 }

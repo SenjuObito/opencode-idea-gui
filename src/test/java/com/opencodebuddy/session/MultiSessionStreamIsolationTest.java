@@ -350,13 +350,13 @@ public class MultiSessionStreamIsolationTest {
 
     @Test
     public void setSessionIdReAttributesAnExistingCoalescer() throws Exception {
-        // 宿主在 registerSession 时回填 adapter.setSessionId → coalescer.setSessionId，
-        // 之后同一实例的快照必须带上新身份。
+        // 宿主在 registerSession 时把新身份写进 ref，之后同一实例的快照
+        // 必须带上新身份。
         RecordingTarget target = new RecordingTarget();
         RecordingEventSink sink = new RecordingEventSink();
         StreamMessageCoalescer coalescer = new StreamMessageCoalescer((String) null, sink, target);
         try {
-            coalescer.setSessionId("ses_late");
+            coalescer.setRef(coalescer.getRef().withSessionId("ses_late"));
             coalescer.enqueue(List.of(message("late")));
             CountDownLatch flushed = new CountDownLatch(1);
             coalescer.flush(seq -> flushed.countDown());

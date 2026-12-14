@@ -99,7 +99,9 @@ function recordToMessage(record: TranscriptRecord, options: RecordToMessageOptio
         blocks.push({ type: 'text', text });
       }
     } else if (type === 'reasoning' || type === 'thinking') {
-      const text = textOf(part.text ?? part.thinking);
+      // The engine writes reasoning into `text`; `thinking` is a legacy alias.
+      // An empty `text` must fall through instead of masking the alias.
+      const text = textOf(part.text) || textOf(part.thinking);
       if (text) {
         blocks.push({ type: 'thinking', thinking: text, text });
       }

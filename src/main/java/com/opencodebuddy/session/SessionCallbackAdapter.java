@@ -33,16 +33,13 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
     private final StreamDeltaThrottler thinkingDeltaThrottler;
     private final Alarm streamEndFallbackAlarm;
     private volatile boolean active = true;
-    private volatile String sessionId;
     /**
-     * Stable UI tab that owns this adapter.
-     *
-     * <p>Every session-level event carries it, so the webview routes the event
-     * to exactly one tab instead of looking the owner up by session id. It is
-     * set when the adapter is created for a tab and filled in later when a
-     * history session is attached to a tab.</p>
+     * Identity used only when this adapter was built without a coalescer
+     * (tests and legacy harnesses). In production the coalescer's
+     * {@link com.opencodebuddy.tab.TabStreamRef} is the single source.
      */
-    private volatile String tabId;
+    private volatile com.opencodebuddy.tab.TabStreamRef localRef =
+            com.opencodebuddy.tab.TabStreamRef.EMPTY;
     /** Lock making deactivate() atomic with onMessageUpdate()'s active-check-then-enqueue. */
     private final Object lifecycleLock = new Object();
     /** Guards against duplicate onStreamEnd delivery from dual-path dispatch. */
@@ -83,15 +80,12 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
             Runnable streamEndCallback,
             String tabId
     ) {
-        this.sessionId = sessionId;
-        this.tabId = tabId;
+        this.localRef = new com.opencodebuddy.tab.TabStreamRef(
+                tabId, sessionId, "", 0L, null, null);
         this.streamCoalescer = streamCoalescer;
         // Propagate immediately: the coalescer stamps its own session id onto
         // every updateMessages it pushes, and an un-stamped snapshot is now
         // dropped by the frontend rather than adopted by the active tab.
-        if (this.streamCoalescer != null && sessionId != null && !sessionId.isBlank()) {
-            this.streamCoalescer.setSessionId(sessionId);
-        }
         this.eventSink = eventSink;
         this.permissionHandler = permissionHandler;
         this.slashCommandsFetchedSupplier = slashCommandsFetchedSupplier;
@@ -123,8 +117,13 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
         this.streamEndFallbackAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD);
     }
 
+    /** The one identity snapshot this adapter publishes with. */
+    private com.opencodebuddy.tab.TabStreamRef identity() {
+        return streamCoalescer != null ? streamCoalescer.getRef() : localRef;
+    }
+
     public String getSessionId() {
-        return sessionId;
+        return identity().sessionId();
     }
 
     /**
@@ -134,11 +133,15 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
      * adapter pushes names the tab it belongs to.</p>
      */
     public void setTabId(String tabId) {
-        this.tabId = tabId;
+        if (streamCoalescer != null) {
+            streamCoalescer.setRef(streamCoalescer.getRef().withTabId(tabId));
+        } else {
+            localRef = localRef.withTabId(tabId);
+        }
     }
 
     public String getTabId() {
-        return tabId;
+        return identity().tabId();
     }
 
     /**
@@ -153,7 +156,7 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
         }
         TabEvent.Builder builder = TabEvent.of(type)
                 .session(sessionId)
-                .tab(tabId);
+                .tab(identity().tabId());
         eventSink.publish(content.apply(builder).build());
     }
 
@@ -164,13 +167,15 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
      * paths); the webview then falls back to its session-based routing.</p>
      */
     private String tabIdArg() {
+        String tabId = identity().tabId();
         return tabId != null ? tabId : "";
     }
 
     public void setSessionId(String sessionId) {
-        this.sessionId = sessionId;
-        if (this.streamCoalescer != null) {
-            this.streamCoalescer.setSessionId(sessionId);
+        if (streamCoalescer != null) {
+            streamCoalescer.setRef(streamCoalescer.getRef().withSessionId(sessionId));
+        } else {
+            localRef = localRef.withSessionId(sessionId);
         }
     }
 
@@ -195,7 +200,7 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
      * mis-route; the single warning makes the drop visible instead of silent.</p>
      */
     private boolean hasIdentity() {
-        return sessionId != null && !sessionId.isBlank();
+        return identity().routableSessionId() != null;
     }
 
     /**
@@ -210,7 +215,7 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
      * perfectly good destination.</p>
      */
     private boolean hasRoute() {
-        return hasIdentity() || (tabId != null && !tabId.isBlank());
+        return hasIdentity() || identity().hasTab();
     }
 
     private void warnUnattributedOnce(String what) {
@@ -226,7 +231,7 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
             warnUnattributedOnce("session-scoped callback");
             return null;
         }
-        return sessionId;
+        return identity().routableSessionId();
     }
 
     public void deactivate() {
@@ -331,11 +336,8 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
         if (isInactive()) {
             return;
         }
-        String oldSessionId = this.sessionId;
-        this.sessionId = sessionId;
-        if (this.streamCoalescer != null) {
-            this.streamCoalescer.setSessionId(sessionId);
-        }
+        String oldSessionId = getSessionId();
+        setSessionId(sessionId);
         LOG.info("Session ID: " + sessionId + " (prev: " + oldSessionId + ")");
         ApplicationManager.getApplication().invokeLater(() -> {
             if (isInactive()) {

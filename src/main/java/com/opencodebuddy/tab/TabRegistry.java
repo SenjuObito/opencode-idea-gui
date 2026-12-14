@@ -135,6 +135,12 @@ public final class TabRegistry {
         record.setSessionResources(sessionId, session, adapter, coalescer);
         record.setState(TabState.BOUND);
         record.bumpEpoch();
+        // The binding changed the session, the ledger and the epoch in one
+        // step. Publish them to the transport as one immutable snapshot; a
+        // per-field update could expose a frame with a mixed identity.
+        if (coalescer != null) {
+            coalescer.setRef(record.streamRef());
+        }
         sessionIndex.put(sessionId, tabId);
     }
 

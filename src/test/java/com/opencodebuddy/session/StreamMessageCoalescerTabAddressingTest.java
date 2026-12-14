@@ -5,6 +5,7 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.opencodebuddy.handler.core.HandlerContext;
 import com.opencodebuddy.tab.TabEvent;
+import com.opencodebuddy.tab.TabStreamRef;
 import com.intellij.ui.jcef.JBCefBrowser;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -132,6 +133,131 @@ public class StreamMessageCoalescerTabAddressingTest {
             coalescer.flush(null);
 
             assertTrue("a frame with neither identity must not reach a tab", published.isEmpty());
+        } finally {
+            coalescer.dispose();
+        }
+    }
+
+    /**
+     * A target whose "active session" is a different tab's session.
+     *
+     * <p>This is the shape that produced the cross-tab publish: a window-level
+     * callback resolves whichever session is active, so a background tab's
+     * frame could be stamped with the foreground tab's identity. Identity must
+     * come from the captured ref, never from this lookup.</p>
+     */
+    private static final class ActiveSessionTarget
+            implements StreamMessageCoalescer.JsCallbackTarget {
+        private OpencodeSession active;
+
+        ActiveSessionTarget(OpencodeSession active) {
+            this.active = active;
+        }
+
+        @Override
+        public com.intellij.ui.jcef.JBCefBrowser getBrowser() {
+            return null;
+        }
+
+        @Override
+        public boolean isDisposed() {
+            return false;
+        }
+
+        @Override
+        public HandlerContext getHandlerContext() {
+            return null;
+        }
+
+        @Override
+        public OpencodeSession getSession() {
+            return active;
+        }
+    }
+
+    private static TabStreamRef refFor(
+            String tabId, String sessionId, String engineEpoch, long tabEpoch, OpencodeSession session) {
+        return new TabStreamRef(
+                tabId, sessionId, engineEpoch, tabEpoch, session, session.getTranscriptLog());
+    }
+
+    @Test
+    public void framesKeepTheCapturedTabWhenAnotherSessionIsActive() {
+        OpencodeSession ownerA = new OpencodeSession(null, null);
+        OpencodeSession activeB = new OpencodeSession(null, null);
+        ActiveSessionTarget target = new ActiveSessionTarget(activeB);
+        List<TabEvent> published = new ArrayList<>();
+        StreamMessageCoalescer coalescer = new StreamMessageCoalescer(
+                null, null, published::add, target);
+        try {
+            coalescer.setRef(refFor("tab-a", "ses_a", "engine-a", 7L, ownerA));
+            coalescer.enqueue(userMessages("hi"));
+            coalescer.flush(null);
+
+            assertTrue("tab A must publish even though tab B is active", !published.isEmpty());
+            for (TabEvent event : published) {
+                assertTrue("unexpected frame " + event.getType(),
+                        event.getType().startsWith("transcript.")
+                                || "message.snapshot".equals(event.getType()));
+                assertEquals("tab-a", event.getTabId());
+                assertEquals("ses_a", event.getSessionId());
+            }
+
+            // The foreground tab changes: nothing about tab A's identity may
+            // follow it.
+            target.active = ownerA;
+            coalescer.setRef(refFor("tab-a", "ses_a", "engine-a", 7L, ownerA));
+            published.clear();
+            coalescer.enqueue(userMessages("hi again"));
+            coalescer.flush(null);
+            for (TabEvent event : published) {
+                assertEquals("tab-a", event.getTabId());
+                assertEquals("ses_a", event.getSessionId());
+            }
+        } finally {
+            coalescer.dispose();
+        }
+    }
+
+    @Test
+    public void openAndStageAgreeOnEpochAndRevision() {
+        OpencodeSession owner = new OpencodeSession(null, null);
+        List<TabEvent> published = new ArrayList<>();
+        StreamMessageCoalescer coalescer = new StreamMessageCoalescer(
+                null, null, published::add, new NoopTarget());
+        try {
+            coalescer.setRef(refFor("tab-a", "ses_a", "engine-a", 7L, owner));
+            coalescer.enqueue(userMessages("hi"));
+            coalescer.flush(null);
+
+            TabEvent open = null;
+            for (TabEvent event : published) {
+                if ("transcript.open".equals(event.getType())) {
+                    open = event;
+                }
+            }
+            assertTrue("the first publish is a full copy", open != null);
+            assertEquals("engine-a", String.valueOf(open.getPayload().get("engineEpoch")));
+            assertEquals(7L, ((Number) open.getPayload().get("tabEpoch")).longValue());
+
+            published.clear();
+            coalescer.enqueue(userMessages("hi"));
+            coalescer.flush(null);
+            TabEvent stage = null;
+            for (TabEvent event : published) {
+                if ("transcript.stage".equals(event.getType())) {
+                    stage = event;
+                }
+            }
+            assertTrue("a follow-up publish is a stage", stage != null);
+            assertEquals("stage must carry the same incarnation", 7L,
+                    ((Number) stage.getPayload().get("tabEpoch")).longValue());
+            assertEquals("engine-a", String.valueOf(stage.getPayload().get("engineEpoch")));
+            assertEquals("tab-a", stage.getTabId());
+            assertEquals("ses_a", stage.getSessionId());
+            long stageBase = ((Number) stage.getPayload().get("baseRevision")).longValue();
+            long stageRevision = ((Number) stage.getPayload().get("revision")).longValue();
+            assertEquals("a stage continues the opened document", stageBase, stageRevision);
         } finally {
             coalescer.dispose();
         }

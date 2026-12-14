@@ -109,6 +109,76 @@ public class TranscriptLogTest {
         Assert.assertEquals("abc", log.get("m1").parts().get(0).get("text").getAsString());
     }
 
+    private static JsonObject reasoningPart(String id, String text, String messageId) {
+        JsonObject part = new JsonObject();
+        part.addProperty("id", id);
+        part.addProperty("type", "reasoning");
+        part.addProperty("text", text);
+        if (messageId != null) {
+            part.addProperty("messageID", messageId);
+        }
+        return part;
+    }
+
+    @Test
+    public void reasoningDeltaAppendsToTheEngineTextField() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "assistant", 10));
+        log.mergePart("m1", reasoningPart("r1", "first ", "m1"));
+
+        log.appendDelta("m1", "r1", "reasoning", "second");
+
+        JsonObject stored = log.get("m1").parts().get(0);
+        Assert.assertEquals("first second", stored.get("text").getAsString());
+        // The ledger keeps a single representation: no parallel `thinking`.
+        Assert.assertFalse(stored.has("thinking"));
+    }
+
+    @Test
+    public void aReasoningSnapshotBehindTheDeltaDoesNotRollBack() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "assistant", 10));
+        log.mergePart("m1", reasoningPart("r1", "step one", "m1"));
+        log.appendDelta("m1", "r1", "reasoning", ", step two");
+
+        // The next full snapshot lags the delta channel and must not shorten it.
+        log.mergePart("m1", reasoningPart("r1", "step one", "m1"));
+
+        Assert.assertEquals(
+                "step one, step two",
+                log.get("m1").parts().get(0).get("text").getAsString());
+    }
+
+    @Test
+    public void aBareReasoningDeltaAccumulatesIntoTheReasoningPart() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "assistant", 10));
+
+        log.appendDelta("m1", null, "reasoning", "a");
+        log.appendDelta("m1", null, "reasoning", "b");
+
+        JsonObject stored = log.get("m1").parts().get(0);
+        Assert.assertEquals("reasoning", stored.get("type").getAsString());
+        Assert.assertEquals("ab", stored.get("text").getAsString());
+    }
+
+    @Test
+    public void aLegacyThinkingPartIsNormalizedToText() {
+        TranscriptLog log = new TranscriptLog();
+        log.upsert(record("m1", "assistant", 10));
+        JsonObject legacy = new JsonObject();
+        legacy.addProperty("id", "r1");
+        legacy.addProperty("type", "thinking");
+        legacy.addProperty("thinking", "legacy");
+        log.mergePart("m1", legacy);
+
+        log.appendDelta("m1", "r1", "reasoning", " text");
+
+        JsonObject stored = log.get("m1").parts().get(0);
+        Assert.assertEquals("legacy text", stored.get("text").getAsString());
+        Assert.assertFalse(stored.has("thinking"));
+    }
+
     @Test
     public void aBareDeltaAppendsToTheNewestPartOfItsKind() {
         TranscriptLog log = new TranscriptLog();

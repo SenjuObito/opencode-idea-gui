@@ -202,6 +202,64 @@ public final class TranscriptRecord {
         }
     }
 
+    /** Text/reasoning parts keep their content in one field: the engine's `text`. */
+    private static final String TEXT_FIELD = "text";
+
+    /**
+     * Canonical type of a text-bearing part, or {@code null} for other parts.
+     *
+     * <p>The engine writes reasoning as {@code reasoning} with a {@code text}
+     * field; some paths also use {@code thinking}. The ledger keeps a single
+     * representation so a later full update and a delta always address the same
+     * field.</p>
+     */
+    private static String textTypeOf(String type) {
+        if ("reasoning".equals(type) || "thinking".equals(type)) {
+            return "reasoning";
+        }
+        return "text".equals(type) ? "text" : null;
+    }
+
+    private static boolean isReasoningKind(String kind) {
+        return "reasoning".equals(kind) || "thinking".equals(kind);
+    }
+
+    /** The visible text of a text/reasoning part. */
+    private static String textOf(JsonObject part) {
+        if (part == null) {
+            return "";
+        }
+        String text = stringOrNull(part, TEXT_FIELD);
+        if (text != null) {
+            return text;
+        }
+        return stringOrEmpty(part, "thinking");
+    }
+
+    /**
+     * Fold two versions of the same text without ever rolling it back.
+     *
+     * <p>Full part snapshots and deltas are two writers of one fact. The
+     * snapshot is authoritative for structure, but a snapshot that lags the
+     * deltas (a prefix of what is already shown) must not shorten the text.
+     * Unrelated content means the engine replaced the part, so it wins.</p>
+     */
+    private static String mergeText(String existing, String incoming) {
+        if (incoming == null || incoming.isEmpty()) {
+            return existing != null ? existing : "";
+        }
+        if (existing == null || existing.isEmpty()) {
+            return incoming;
+        }
+        if (incoming.startsWith(existing)) {
+            return incoming;
+        }
+        if (existing.startsWith(incoming)) {
+            return existing;
+        }
+        return incoming;
+    }
+
     /** Upsert one part by its id; unknown parts are appended in engine order. */
     public void mergePart(JsonObject part) {
         if (part == null) {
@@ -212,37 +270,47 @@ public final class TranscriptRecord {
             parts.add(part.deepCopy());
             return;
         }
+        String type = textTypeOf(stringOrNull(part, "type"));
         // A delta may have opened an implicit accumulator for this part before
         // the engine's own part arrived (`partId` is unknown at delta time).
         // Replace it with the engine part, keeping the longer text so a delta
         // that is ahead of the part update never rolls the visible reply back.
-        String type = stringOrNull(part, "type");
-        if ("text".equals(type) || "reasoning".equals(type)) {
+        if (type != null) {
             for (int i = parts.size() - 1; i >= 0; i--) {
                 JsonObject candidate = parts.get(i);
                 String candidateId = stringOrNull(candidate, "id");
                 if (candidateId == null || !candidateId.contains(":implicit:")) {
                     continue;
                 }
-                if (!type.equals(stringOrNull(candidate, "type"))) {
+                if (!type.equals(textTypeOf(stringOrNull(candidate, "type")))) {
                     continue;
                 }
-                String implicitText = stringOrEmpty(candidate, "text");
-                String engineText = stringOrEmpty(part, "text");
-                if (implicitText.length() > engineText.length()) {
-                    part = part.deepCopy();
-                    part.addProperty("text", implicitText);
-                }
+                part = part.deepCopy();
+                part.addProperty(TEXT_FIELD, mergeText(textOf(candidate), textOf(part)));
+                part.remove("thinking");
                 parts.remove(i);
             }
         }
-        for (int i = 0; i < parts.size(); i++) {
-            if (partId.equals(stringOrNull(parts.get(i), "id"))) {
-                parts.set(i, part.deepCopy());
-                return;
+        JsonObject incoming = type != null ? part.deepCopy() : part;
+        if (type != null) {
+            // Keep one representation of the text: the engine's `text`.
+            if (!incoming.has(TEXT_FIELD) && incoming.has("thinking")) {
+                incoming.addProperty(TEXT_FIELD, stringOrEmpty(incoming, "thinking"));
             }
+            incoming.remove("thinking");
         }
-        parts.add(part.deepCopy());
+        for (int i = 0; i < parts.size(); i++) {
+            JsonObject existing = parts.get(i);
+            if (!partId.equals(stringOrNull(existing, "id"))) {
+                continue;
+            }
+            if (type != null && type.equals(textTypeOf(stringOrNull(existing, "type")))) {
+                incoming.addProperty(TEXT_FIELD, mergeText(textOf(existing), textOf(incoming)));
+            }
+            parts.set(i, incoming);
+            return;
+        }
+        parts.add(incoming);
     }
 
     /**
@@ -257,6 +325,7 @@ public final class TranscriptRecord {
         if (text == null || text.isEmpty()) {
             return;
         }
+        String wantedType = isReasoningKind(kind) ? "reasoning" : "text";
         JsonObject target = null;
         if (partId != null) {
             for (JsonObject candidate : parts) {
@@ -266,10 +335,9 @@ public final class TranscriptRecord {
                 }
             }
         } else {
-            String wantedType = "reasoning".equals(kind) ? "reasoning" : "text";
             for (int i = parts.size() - 1; i >= 0; i--) {
                 JsonObject candidate = parts.get(i);
-                if (wantedType.equals(stringOrNull(candidate, "type"))) {
+                if (wantedType.equals(textTypeOf(stringOrNull(candidate, "type")))) {
                     target = candidate;
                     break;
                 }
@@ -279,18 +347,16 @@ public final class TranscriptRecord {
             target = new JsonObject();
             String newId = partId != null ? partId : id + ":implicit:" + kind;
             target.addProperty("id", newId);
-            target.addProperty("type", "reasoning".equals(kind) ? "reasoning" : "text");
-            target.addProperty("text", "");
+            target.addProperty("type", wantedType);
+            target.addProperty(TEXT_FIELD, "");
             parts.add(target);
         }
-        String field = "reasoning".equals(kind) ? "thinking" : "text";
-        String current = stringOrEmpty(target, field);
-        // Reasoning parts use `text` on the engine wire; keep the field the
-        // engine used so a later full part update replaces it cleanly.
-        if ("reasoning".equals(kind) && !target.has(field) && target.has("text")) {
-            field = "text";
-        }
-        target.addProperty(field, current + text);
+        // Append to the field the engine actually wrote. Reading the field
+        // BEFORE deciding it (the previous code read `thinking` for a reasoning
+        // part whose content lives in `text`) made every delta overwrite the
+        // accumulated text instead of extending it.
+        target.addProperty(TEXT_FIELD, textOf(target) + text);
+        target.remove("thinking");
     }
 
     /**

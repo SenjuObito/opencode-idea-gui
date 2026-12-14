@@ -351,7 +351,7 @@ public class OpencodeBuddyChatWindow {
         // The view is behind: give it a full copy from the host's ledger.
         // Never re-read the engine here — the ledger is the authority.
         tabCommandRouter.register("transcript.request", command ->
-                republishTranscript(command.tabId().value()));
+                republishTranscript(command.tabId().value(), command.string("requestId")));
         tabCommandRouter.register("tab.title.set", command -> {
             TabRecord record = tabRegistry.get(command.tabId());
             String title = command.string("title");
@@ -2456,6 +2456,18 @@ public class OpencodeBuddyChatWindow {
      * engine read and without a lossy page.</p>
      */
     public void republishTranscript(String tabIdStr) {
+        republishTranscript(tabIdStr, null);
+    }
+
+    /**
+     * Push a tab's ledger as a full document, optionally correlated with the
+     * {@code transcript.request} that asked for it.
+     *
+     * <p>The request id is what lets the view tell "the copy I asked for" from
+     * "somebody else's full copy": a push without one is only accepted when the
+     * view has no document yet or the incarnation changed.</p>
+     */
+    public void republishTranscript(String tabIdStr, String requestId) {
         if (tabIdStr == null || tabIdStr.isBlank()) {
             return;
         }
@@ -2479,16 +2491,20 @@ public class OpencodeBuddyChatWindow {
         // A full copy supersedes whatever stage was pending.
         log.drainChanges();
         String recordsJson = new com.google.gson.Gson().toJson(log.toJson());
-        publishTabEvent(com.opencodebuddy.tab.TabEvent.of("transcript.open")
-                .tab(tabIdStr)
-                .session(session.getSessionId())
-                .field("engineEpoch", session.getEngineEpoch())
-                .field("tabEpoch", record.getEpoch())
-                .field("revision", log.revision())
-                .field("loadedFrom", log.loadedFrom())
-                .field("hasEarlier", log.hasEarlier())
-                .field("records", recordsJson)
-                .build());
+        com.opencodebuddy.tab.TabEvent.Builder builder =
+                com.opencodebuddy.tab.TabEvent.of("transcript.open")
+                        .tab(tabIdStr)
+                        .session(session.getSessionId())
+                        .field("engineEpoch", session.getEngineEpoch())
+                        .field("tabEpoch", record.getEpoch())
+                        .field("revision", log.revision())
+                        .field("loadedFrom", log.loadedFrom())
+                        .field("hasEarlier", log.hasEarlier())
+                        .field("records", recordsJson);
+        if (requestId != null && !requestId.isBlank()) {
+            builder.field("requestId", requestId);
+        }
+        publishTabEvent(builder.build());
     }
 
     /**
@@ -2615,20 +2631,14 @@ public class OpencodeBuddyChatWindow {
         }
         OpencodeSession session = record.getSession();
         String tabId = record.getTabId().value();
-        String sessionId = record.getSessionIdString();
 
         SessionCallbackAdapter adapter = record.getAdapter();
         StreamMessageCoalescer coalescer = record.getCoalescer();
 
+        // A tab's data plane is built for that tab. There is no shared
+        // instance to recognise or rename: if the record has none, create one.
         if (adapter != null && coalescer != null) {
-            // Keep the existing data plane, but make sure it names this tab:
-            // the window-level bootstrap adapter used to have no tab id.
-            adapter.setTabId(tabId);
-            coalescer.setTabId(tabId);
-            if (sessionId != null && !sessionId.isBlank()) {
-                adapter.setSessionId(sessionId);
-                coalescer.setSessionId(sessionId);
-            }
+            coalescer.setRef(record.streamRef());
             return;
         }
 
@@ -2637,12 +2647,7 @@ public class OpencodeBuddyChatWindow {
             coalescer = createStreamCoalescer(tabId);
         }
         adapter = createCallbackAdapter(tabId, coalescer);
-        adapter.setTabId(tabId);
-        coalescer.setTabId(tabId);
-        if (sessionId != null && !sessionId.isBlank()) {
-            adapter.setSessionId(sessionId);
-            coalescer.setSessionId(sessionId);
-        }
+        coalescer.setRef(record.streamRef());
         if (previous != null && previous != adapter) {
             previous.deactivate();
             if (sessionCallbackAdapter == previous) {
@@ -2665,13 +2670,19 @@ public class OpencodeBuddyChatWindow {
         return record != null ? record.getAdapter() : null;
     }
 
+    /**
+     * The data plane of the named tab/session, or {@code null}.
+     *
+     * <p>Deliberately no window-level fallback: a caller that named a tab must
+     * never receive the bootstrap instance, whose owner follows whichever tab
+     * happens to be active.</p>
+     */
     public StreamMessageCoalescer getStreamCoalescer(String targetSessionId) {
         if (targetSessionId == null || targetSessionId.isBlank()) {
             return streamCoalescer;
         }
         TabRecord record = findTabRecord(targetSessionId);
-        StreamMessageCoalescer coalescer = record != null ? record.getCoalescer() : null;
-        return coalescer != null ? coalescer : streamCoalescer;
+        return record != null ? record.getCoalescer() : null;
     }
 
     public StreamMessageCoalescer createStreamCoalescer(String targetSessionId) {
@@ -2714,7 +2725,8 @@ public class OpencodeBuddyChatWindow {
     }
 
     public SessionCallbackAdapter createCallbackAdapter(String targetSessionId, StreamMessageCoalescer coalescer) {
-        StreamMessageCoalescer effectiveCoalescer = coalescer != null ? coalescer : getStreamCoalescer(targetSessionId);
+        StreamMessageCoalescer effectiveCoalescer = coalescer != null
+                ? coalescer : createStreamCoalescer(targetSessionId);
         String tabRefId = com.opencodebuddy.tab.SessionId.tryParse(targetSessionId) == null
                 ? targetSessionId : null;
         String initialIdentity = com.opencodebuddy.tab.SessionId.tryParse(targetSessionId) != null
@@ -2756,7 +2768,8 @@ public class OpencodeBuddyChatWindow {
                         bindSessionSink(newSessionId, existingSession);
                     }
                     if (existingCoalescer != null) {
-                        existingCoalescer.setSessionId(newSessionId);
+                        existingCoalescer.setRef(
+                                existingCoalescer.getRef().withSessionId(newSessionId));
                     }
                     if (handlerContext != null) {
                         handlerContext.removeSession(targetSessionId);
@@ -2895,7 +2908,9 @@ public class OpencodeBuddyChatWindow {
         StreamMessageCoalescer effectiveCoalescer = coalescer != null
                 ? coalescer : (existing != null ? existing.getCoalescer() : null);
         if (effectiveCoalescer == null) {
-            effectiveCoalescer = getStreamCoalescer(canonicalSessionId);
+            // A history tab owns its own data plane; there is no shared
+            // window-level instance to fall back to.
+            effectiveCoalescer = createStreamCoalescer(tabId);
         }
 
         String cwd = session.getCwd() != null ? session.getCwd()
@@ -2909,12 +2924,14 @@ public class OpencodeBuddyChatWindow {
             }
         }
         if (effectiveCoalescer != null) {
-            // The history tab now owns this coalescer: stamp its tab id so the
-            // snapshots it pushes are routed by tab, not by session lookup.
-            effectiveCoalescer.setTabId(stableTabId.value());
+            // The history tab now owns this data plane. Hand it the tab's
+            // snapshot (identity + ledger + epoch) as one value.
+            TabRecord rec = tabRegistry.get(stableTabId);
+            if (rec != null) {
+                effectiveCoalescer.setRef(rec.streamRef());
+            }
         }
         if (effectiveAdapter != null) {
-            effectiveAdapter.setTabId(stableTabId.value());
             session.setCallback(effectiveAdapter);
         }
         registerSession(canonicalSessionId, session, effectiveAdapter, effectiveCoalescer);
@@ -2943,21 +2960,19 @@ public class OpencodeBuddyChatWindow {
             LOG.warn("[Tab] Cannot bind " + canonicalSessionId + " to " + tabId + ": no session object");
             return;
         }
-        StreamMessageCoalescer boundCoalescer = record.getCoalescer() != null
-                ? record.getCoalescer() : getStreamCoalescer(tabId);
+        StreamMessageCoalescer boundCoalescer = record.getCoalescer();
+        if (boundCoalescer == null) {
+            boundCoalescer = createStreamCoalescer(tabId);
+        }
         SessionCallbackAdapter boundAdapter = adapter != null ? adapter : record.getAdapter();
 
         tabRegistry.bind(stableTabId, canonicalSessionId, boundSession, boundAdapter, boundCoalescer);
 
-        if (boundAdapter != null) {
-            boundAdapter.setSessionId(canonicalSessionId);
-            // From now on every event of this session names the tab it belongs
-            // to, so the webview routes it without a session lookup.
-            boundAdapter.setTabId(stableTabId.value());
-        }
         if (boundCoalescer != null) {
-            boundCoalescer.setSessionId(canonicalSessionId);
-            boundCoalescer.setTabId(stableTabId.value());
+            // bind() changed the session, the ledger and the epoch together.
+            // Hand the coalescer one consistent snapshot; never update those
+            // fields one at a time.
+            boundCoalescer.setRef(record.streamRef());
         }
         bindSessionSink(canonicalSessionId, boundSession);
 
@@ -2982,7 +2997,14 @@ public class OpencodeBuddyChatWindow {
         if (!canonical) {
             TabRecord record = tabRegistry.create(TabId.of(targetSessionId),
                     s != null ? s.getCwd() : (project != null ? project.getBasePath() : null));
-            record.setProvisionalResources(s, adapter, coalescer);
+            // A caller that only registers the session (e.g. createSessionForTab)
+            // passes no adapter/coalescer. Falling back to null here would
+            // detach the data plane prepare() just built, leaving the tab with
+            // a session that cannot publish. Keep whatever the record owns.
+            record.setProvisionalResources(
+                    s,
+                    adapter != null ? adapter : record.getAdapter(),
+                    coalescer != null ? coalescer : record.getCoalescer());
             tabRegistry.markCreating(TabId.of(targetSessionId));
             if (s != null && handlerContext != null) {
                 handlerContext.registerSession(targetSessionId, s);
@@ -2993,11 +3015,6 @@ public class OpencodeBuddyChatWindow {
         if (s != null) {
             TabRecord record = tabRegistry.findBySession(targetSessionId);
             if (record != null) {
-                if (adapter != null) {
-                    // The tab that owns this session is known: stamp it so the
-                    // adapter's events carry the tab id.
-                    adapter.setTabId(record.getTabId().value());
-                }
                 record.setSessionResources(
                         com.opencodebuddy.tab.SessionId.of(targetSessionId),
                         s,
@@ -3015,7 +3032,9 @@ public class OpencodeBuddyChatWindow {
             }
         }
         if (coalescer != null) {
-            coalescer.setSessionId(targetSessionId);
+            // No tab owns this session (legacy path): the coalescer is the
+            // only carrier of the id, so the ref is updated as one value.
+            coalescer.setRef(coalescer.getRef().withSessionId(targetSessionId));
         }
     }
 
@@ -4116,33 +4135,38 @@ public class OpencodeBuddyChatWindow {
 
         SessionCallbackAdapter previousAdapter = this.sessionCallbackAdapter;
         SessionCallbackAdapter sessionAdapter;
+        StreamMessageCoalescer sessionCoalescer;
         if (activeRecord != null) {
             String tabId = activeRecord.getTabId().value();
             // The bootstrap tab already owns a session, but that session was
             // created before this window had an adapter. Give it the tab's own
-            // data plane now. The first send enqueues a snapshot before the
-            // daemon reports a session id; only the tab id can attribute it,
-            // and an unattributed snapshot is dropped.
-            StreamMessageCoalescer coalescer = activeRecord.getCoalescer();
-            if (coalescer == null) {
-                // Reuse the window-level coalescer only for the tab it already
-                // belongs to; any other tab gets its own data plane.
-                String windowTabId = streamCoalescer.getTabId();
-                coalescer = (windowTabId == null || windowTabId.equals(tabId))
-                        ? streamCoalescer : createStreamCoalescer(tabId);
-            }
-            coalescer.setTabId(tabId);
-            sessionAdapter = activeRecord.getAdapter() != null
+            // data plane now. The window-level coalescer is never reused: its
+            // owner resolves through the active tab, so renaming it would let
+            // this tab publish another tab's ledger.
+            boolean reuseOutputs = activeRecord.getCoalescer() != null;
+            StreamMessageCoalescer coalescer = reuseOutputs
+                    ? activeRecord.getCoalescer() : createStreamCoalescer(tabId);
+            sessionAdapter = reuseOutputs && activeRecord.getAdapter() != null
                     ? activeRecord.getAdapter() : createCallbackAdapter(tabId, coalescer);
             if (previousAdapter != null && previousAdapter != sessionAdapter) {
                 previousAdapter.deactivate();
             }
             activeRecord.setProvisionalResources(curSession, sessionAdapter, coalescer);
+            sessionCoalescer = coalescer;
         } else {
-            // Legacy/session-only window: no tab identity to stamp.
+            // Legacy/session-only window: no tab identity to stamp. The window
+            // channel still needs one consistent snapshot so legacy snapshots
+            // can read the live assistant and usage fields.
             if (previousAdapter != null) {
                 previousAdapter.deactivate();
             }
+            streamCoalescer.setRef(new com.opencodebuddy.tab.TabStreamRef(
+                    null,
+                    curSession.getSessionId(),
+                    curSession.getEngineEpoch(),
+                    0L,
+                    curSession,
+                    curSession.getTranscriptLog()));
             sessionAdapter = new SessionCallbackAdapter(
                     curSession.getSessionId(),
                     streamCoalescer,
@@ -4152,12 +4176,13 @@ public class OpencodeBuddyChatWindow {
                     this::onStreamEnded
             );
             curSession.setCallback(sessionAdapter);
+            sessionCoalescer = streamCoalescer;
         }
         this.sessionCallbackAdapter = sessionAdapter;
 
         String curId = curSession.getSessionId();
         if (curId != null && !curId.isBlank()) {
-            registerSession(curId, curSession, sessionAdapter, streamCoalescer);
+            registerSession(curId, curSession, sessionAdapter, sessionCoalescer);
         }
 
         // Wire daemon events directly to frontend (bypasses adapter lifecycle).

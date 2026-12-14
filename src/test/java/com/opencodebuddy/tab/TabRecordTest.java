@@ -32,6 +32,22 @@ public class TabRecordTest {
     }
 
     @Test
+    public void streamRefCapturesIdentityVersionAndLedgerTogether() {
+        TabRecord record = record();
+        OpencodeSession session = new OpencodeSession(null, null);
+        record.setSessionResources(SessionId.of("ses_a"), session, null, null);
+        record.bumpEpoch();
+
+        TabStreamRef ref = record.streamRef();
+
+        assertEquals("tab-a", ref.tabId());
+        assertEquals("ses_a", ref.sessionId());
+        assertEquals(record.getEpoch(), ref.tabEpoch());
+        assertSame(session, ref.session());
+        assertSame(session.getTranscriptLog(), ref.ledger());
+    }
+
+    @Test
     public void firstTurnTerminalWinsAndRepeatsAreRejected() {
         TabRecord record = record();
 

@@ -85,6 +85,9 @@ public class TabSessionFactoryTest {
         assertEquals("ses_fork", adapter.getSessionId());
         assertEquals("tab-fork", coalescer.getTabId());
         assertEquals("ses_fork", coalescer.getSessionId());
+        // bind() bumps the record epoch; the coalescer must publish the same
+        // one so a full copy and the stages after it agree.
+        assertEquals(record.getEpoch(), coalescer.getTabEpoch());
         assertEquals(TabState.LOADING_HISTORY, record.getState());
     }
 

@@ -1445,7 +1445,14 @@ public class OpencodeBuddyChatWindow {
         }
         rebindSurfaceRefreshWindow();
         if (mainPanel.isShowing()) {
+        // Hierarchy events may fire before JCEF's addNotify()
+        // completes and reinitializes its internal resize alarm.
+        SwingUtilities.invokeLater(() -> {
+            if (disposed || project.isDisposed() || !mainPanel.isShowing()) {
+                return;
+            }
             resumePendingSurfaceWork("hierarchy_showing");
+        });
         }
     }
 

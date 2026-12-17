@@ -65,6 +65,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Chat window instance. Coordinates UI components, session management,
@@ -133,6 +134,7 @@ public class OpencodeBuddyChatWindow {
             new SurfaceRefreshCoordinator();
     private final SurfacePresentationCoordinator surfacePresentationCoordinator =
             new SurfacePresentationCoordinator();
+    private final SurfaceWorkScheduler surfaceWorkScheduler;
     private static final int OSR_FRAME_FENCE_TIMEOUT_MS = 1000;
     private final SurfaceFrameFence surfaceFrameFence;
     private final Disposable surfaceRefreshAlarmDisposable =
@@ -148,23 +150,23 @@ public class OpencodeBuddyChatWindow {
     private final ComponentAdapter surfaceRefreshComponentListener = new ComponentAdapter() {
         @Override
         public void componentShown(ComponentEvent event) {
-            resumePendingSurfaceWork("component_shown");
+            schedulePendingSurfaceWork("component_shown");
         }
 
         @Override
         public void componentResized(ComponentEvent event) {
-            resumePendingSurfaceWork("component_resized");
+            schedulePendingSurfaceWork("component_resized");
         }
     };
     private final WindowAdapter surfaceRefreshWindowListener = new WindowAdapter() {
         @Override
         public void windowActivated(WindowEvent event) {
-            resumePendingSurfaceWork("window_activated");
+            schedulePendingSurfaceWork("window_activated");
         }
 
         @Override
         public void windowDeiconified(WindowEvent event) {
-            resumePendingSurfaceWork("window_deiconified");
+            schedulePendingSurfaceWork("window_deiconified");
         }
     };
     private Component observedBrowserComponent;
@@ -223,6 +225,9 @@ public class OpencodeBuddyChatWindow {
     }
     public OpencodeBuddyChatWindow(Project project, boolean skipRegister) {
         this.project = project;
+        this.surfaceWorkScheduler = new SurfaceWorkScheduler(
+                () -> !disposed && !project.isDisposed(),
+                this::postSurfaceWorkToNextEdtTurn);
         this.webviewEventQueue = new WebviewEventQueue<JBCefBrowser>(
                 () -> this.browser,
                 () -> this.disposed,
@@ -983,7 +988,38 @@ public class OpencodeBuddyChatWindow {
         return consumed;
     }
 
-    private void resumePendingSurfaceWork(String trigger) {
+    /**
+     * Requests one deferred pass over pending native-surface work.
+     *
+     * <p>Swing delivers hierarchy/component/window notifications synchronously while JCEF's
+     * {@code addNotify()} / {@code removeNotify()} are still running. In particular
+     * {@code JBCefOsrComponent.addNotify()} dispatches hierarchy events from
+     * {@code super.addNotify()} before it recreates the resize alarm that
+     * {@code removeNotify()} disposed, so touching the component on this stack re-enters a dead
+     * alarm. Listeners therefore only report that work may be possible; the scheduler owns the
+     * turn boundary, coalesces bursts, and re-checks the owning window's liveness before running.
+     */
+    private void schedulePendingSurfaceWork(String trigger) {
+        boolean queued = surfaceWorkScheduler.schedule(
+                () -> executePendingSurfaceWork(trigger));
+        if (queued) {
+            LOG.debug("[WebviewSurface] Queued pending surface work"
+                    + ", trigger=" + trigger
+                    + ", project=" + project.getName());
+        }
+    }
+
+    private void postSurfaceWorkToNextEdtTurn(Runnable work) {
+        if (project.isDisposed()) {
+            return;
+        }
+        ApplicationManager.getApplication().invokeLater(work, project.getDisposed());
+    }
+
+    private void executePendingSurfaceWork(String trigger) {
+        if (disposed || project.isDisposed()) {
+            return;
+        }
         tryConsumePendingSurfaceRefresh(trigger);
         if (!hasCurrentUnpublishedPublication()) {
             tryConsumeCachedSurfacePresentation(trigger);
@@ -1445,7 +1481,7 @@ public class OpencodeBuddyChatWindow {
         }
         rebindSurfaceRefreshWindow();
         if (mainPanel.isShowing()) {
-            resumePendingSurfaceWork("hierarchy_showing");
+            schedulePendingSurfaceWork("hierarchy_showing");
         }
     }
 
@@ -3539,6 +3575,48 @@ public class OpencodeBuddyChatWindow {
 
         long epoch() {
             return epoch;
+        }
+    }
+
+    /**
+     * Owns the EDT turn boundary for native-surface work requested by Swing lifecycle
+     * notifications. A request is always posted to a subsequent event dispatch turn, never run
+     * inline, and burst notifications within one turn coalesce into a single execution. The
+     * owning window supplies the liveness check, which is re-sampled when the deferred work runs.
+     */
+    static final class SurfaceWorkScheduler {
+        private final BooleanSupplier alive;
+        private final Consumer<Runnable> deferToNextEdtTurn;
+        private Runnable scheduledWork;
+        private boolean scheduled;
+
+        SurfaceWorkScheduler(BooleanSupplier alive, Consumer<Runnable> deferToNextEdtTurn) {
+            this.alive = alive;
+            this.deferToNextEdtTurn = deferToNextEdtTurn;
+        }
+
+        boolean schedule(Runnable work) {
+            synchronized (this) {
+                if (work == null || !alive.getAsBoolean() || scheduled) {
+                    return false;
+                }
+                scheduled = true;
+                scheduledWork = work;
+            }
+            deferToNextEdtTurn.accept(this::runScheduledWork);
+            return true;
+        }
+
+        private void runScheduledWork() {
+            Runnable work;
+            synchronized (this) {
+                work = scheduledWork;
+                scheduledWork = null;
+                scheduled = false;
+            }
+            if (work != null && alive.getAsBoolean()) {
+                work.run();
+            }
         }
     }
 

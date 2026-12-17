@@ -584,6 +584,49 @@ public class WebviewTabActivationTest {
         assertTrue(owner.isOwnedBy(attemptA, timeoutA));
     }
 
+    /** Verifies lifecycle notifications are deferred one EDT turn and coalesced into one run. */
+    @Test
+    public void defersPendingSurfaceWorkAndCoalescesBursts() {
+        List<Runnable> deferred = new ArrayList<>();
+        AtomicInteger runs = new AtomicInteger();
+        OpencodeBuddyChatWindow.SurfaceWorkScheduler scheduler =
+                new OpencodeBuddyChatWindow.SurfaceWorkScheduler(
+                        () -> true,
+                        deferred::add);
+
+        assertTrue(scheduler.schedule(runs::incrementAndGet));
+        assertFalse(scheduler.schedule(runs::incrementAndGet));
+        assertEquals(1, deferred.size());
+        assertEquals(0, runs.get());
+
+        deferred.remove(0).run();
+        assertEquals(1, runs.get());
+
+        assertTrue(scheduler.schedule(runs::incrementAndGet));
+        deferred.remove(0).run();
+        assertEquals(2, runs.get());
+    }
+
+    /** Verifies deferred work is dropped when the owning window or project dies before it runs. */
+    @Test
+    public void dropsDeferredSurfaceWorkWhenOwnerIsNoLongerAlive() {
+        List<Runnable> deferred = new ArrayList<>();
+        AtomicBoolean alive = new AtomicBoolean(true);
+        AtomicInteger runs = new AtomicInteger();
+        OpencodeBuddyChatWindow.SurfaceWorkScheduler scheduler =
+                new OpencodeBuddyChatWindow.SurfaceWorkScheduler(
+                        alive::get,
+                        deferred::add);
+
+        assertTrue(scheduler.schedule(runs::incrementAndGet));
+        alive.set(false);
+        deferred.remove(0).run();
+
+        assertEquals(0, runs.get());
+        assertFalse(scheduler.schedule(runs::incrementAndGet));
+        assertTrue(deferred.isEmpty());
+    }
+
     private static CefBrowser createCefBrowser(
             Component nativeComponent,
             List<String> calls,

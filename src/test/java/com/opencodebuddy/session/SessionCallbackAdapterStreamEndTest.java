@@ -2,35 +2,39 @@ package com.opencodebuddy.session;
 
 import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
+import com.intellij.ui.jcef.JBCefBrowser;
+import com.opencodebuddy.handler.core.HandlerContext;
+import com.opencodebuddy.tab.TabEvent;
+import com.opencodebuddy.tab.TabEventSink;
+import com.opencodebuddy.tab.TabStreamRef;
+import com.opencodebuddy.transcript.TranscriptLog;
 import org.jetbrains.annotations.NotNull;
 import org.junit.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.LongConsumer;
 
 import static org.junit.Assert.*;
 
 /**
- * Tests for the dual-path onStreamEnd delivery mechanism.
+ * Stream-boundary and turn-settlement contract of {@link SessionCallbackAdapter}.
  *
- * <p>The actual SessionCallbackAdapter depends on IntelliJ's Alarm and
- * ApplicationManager, so these tests verify the core ordering/idempotency
- * contract using a simulated flush callback + fallback sequence.
+ * <p>{@code onStreamEnd} only flushes buffered deltas. The single terminal is
+ * {@code turn.ended}, driven by the tab turn owner on settlement, with the
+ * final transcript stage published synchronously before the terminal.</p>
  */
 public class SessionCallbackAdapterStreamEndTest {
 
-    /**
-     * Records callJavaScript invocations for assertion.
-     */
-    /** Records the named events the adapter published. */
-    private static final class RecordingJsTarget implements com.opencodebuddy.tab.TabEventSink {
+    /** Records the named events the adapter/coalescer published. */
+    private static final class RecordingJsTarget implements TabEventSink {
+        final List<TabEvent> events = new ArrayList<>();
         final List<String> calls = new ArrayList<>();
 
         @Override
-        public void publish(com.opencodebuddy.tab.TabEvent event) {
+        public void publish(TabEvent event) {
+            events.add(event);
             StringBuilder sb = new StringBuilder(event.getType());
             if (event.getSessionId() != null) {
                 sb.append(':').append(event.getSessionId());
@@ -42,152 +46,88 @@ public class SessionCallbackAdapterStreamEndTest {
         }
     }
 
-    /**
-     * Simulates the dual-path dispatch logic extracted from onStreamEnd().
-     * This mirrors the actual implementation's control flow without needing
-     * IntelliJ Alarm/invokeLater.
-     */
-    private static final class DualPathSimulator {
-        private volatile boolean streamEndSignalSent = false;
-        private final RecordingJsTarget jsTarget;
+    private static final StreamMessageCoalescer.JsCallbackTarget NO_BROWSER =
+            new StreamMessageCoalescer.JsCallbackTarget() {
+                @Override
+                public JBCefBrowser getBrowser() {
+                    return null;
+                }
 
-        DualPathSimulator(RecordingJsTarget jsTarget) {
-            this.jsTarget = jsTarget;
-        }
+                @Override
+                public boolean isDisposed() {
+                    return false;
+                }
 
-        /** Simulate the flush callback path (primary). */
-        void simulateFlushCallback(long sequence) {
-            if (streamEndSignalSent) {
-                return;
+                @Override
+                public HandlerContext getHandlerContext() {
+                    return null;
+                }
+            };
+
+    @Test
+    public void streamEndOnlyFlushesAndDoesNotPublishTheTerminal() {
+        RecordingJsTarget target = new RecordingJsTarget();
+        SessionCallbackAdapter adapter = new SessionCallbackAdapter(
+                "ses_a", null, target, null, () -> true, null, "tab-a");
+
+        long turnId = adapter.startTurn();
+        assertTrue(turnId > 0);
+        adapter.onStreamEnd();
+
+        assertTrue(target.events.stream().anyMatch(e -> "turn.started".equals(e.getType())));
+        assertFalse("stream_end must not settle the tab turn",
+                target.events.stream().anyMatch(e -> "turn.ended".equals(e.getType())));
+
+        assertTrue(adapter.finishActiveTurn("idle"));
+        List<TabEvent> terminals = target.events.stream()
+                .filter(e -> "turn.ended".equals(e.getType())).toList();
+        assertEquals(1, terminals.size());
+        assertEquals(Long.valueOf(turnId), terminals.get(0).getTurnId());
+        assertFalse("duplicate terminal is rejected by the owner gate",
+                adapter.finishActiveTurn("idle"));
+        adapter.deactivate();
+    }
+
+    @Test
+    public void finalTranscriptStageIsPublishedBeforeTurnEnded() {
+        RecordingJsTarget target = new RecordingJsTarget();
+        TranscriptLog ledger = new TranscriptLog();
+        // Consume the initial full-reload flag so settlement publishes a stage.
+        ledger.consumeFullReload();
+        ledger.drainChanges();
+        ledger.upsertUserMessage("u1", "final prompt");
+
+        StreamMessageCoalescer coalescer =
+                new StreamMessageCoalescer("ses_a", "tab-a", target, NO_BROWSER);
+        coalescer.setRef(new TabStreamRef("tab-a", "ses_a", "", 1L, null, ledger));
+        SessionCallbackAdapter adapter = new SessionCallbackAdapter(
+                "ses_a", coalescer, target, null, () -> true, null, "tab-a");
+
+        long turnId = adapter.startTurn();
+        assertTrue(turnId > 0);
+        adapter.onStreamEnd();
+        assertTrue(adapter.finishTurn(turnId, "idle"));
+
+        int stageIndex = -1;
+        int terminalIndex = -1;
+        for (int i = 0; i < target.events.size(); i++) {
+            TabEvent event = target.events.get(i);
+            if ("transcript.stage".equals(event.getType()) && stageIndex < 0) {
+                stageIndex = i;
+                assertEquals("tab-a", event.getTabId());
+                assertEquals("ses_a", event.getSessionId());
             }
-            streamEndSignalSent = true;
-            jsTarget.publish(com.opencodebuddy.tab.TabEvent.of("turn.ended")
-                    .field("sequence", sequence).build());
-            jsTarget.publish(com.opencodebuddy.tab.TabEvent.of("session.loading")
-                    .field("loading", false).build());
-        }
-
-        /** Simulate the fallback alarm path. */
-        void simulateFallback() {
-            if (streamEndSignalSent) {
-                return;
+            if ("turn.ended".equals(event.getType()) && terminalIndex < 0) {
+                terminalIndex = i;
+                assertEquals(Long.valueOf(turnId), event.getTurnId());
             }
-            streamEndSignalSent = true;
-            jsTarget.publish(com.opencodebuddy.tab.TabEvent.of("turn.ended")
-                    .field("sequence", -1).build());
-            jsTarget.publish(com.opencodebuddy.tab.TabEvent.of("session.loading")
-                    .field("loading", false).build());
         }
-
-        /** Reset for a new onStreamEnd call. */
-        void reset() {
-            streamEndSignalSent = false;
-        }
-
-        boolean isStreamEndSent() {
-            return streamEndSignalSent;
-        }
-    }
-
-    @Test
-    public void primaryPathSendsStreamEndWithSequence() {
-        RecordingJsTarget jsTarget = new RecordingJsTarget();
-        DualPathSimulator sim = new DualPathSimulator(jsTarget);
-
-        sim.reset();
-        sim.simulateFlushCallback(42);
-
-        assertTrue(sim.isStreamEndSent());
-        assertEquals(2, jsTarget.calls.size());
-        assertEquals("turn.ended:42", jsTarget.calls.get(0));
-        assertEquals("session.loading:false", jsTarget.calls.get(1));
-    }
-
-    @Test
-    public void fallbackPathSendsStreamEndWithNegativeSequence() {
-        RecordingJsTarget jsTarget = new RecordingJsTarget();
-        DualPathSimulator sim = new DualPathSimulator(jsTarget);
-
-        sim.reset();
-        sim.simulateFallback();
-
-        assertTrue(sim.isStreamEndSent());
-        assertEquals(2, jsTarget.calls.size());
-        assertEquals("turn.ended:-1", jsTarget.calls.get(0));
-        assertEquals("session.loading:false", jsTarget.calls.get(1));
-    }
-
-    @Test
-    public void primaryPathBlocksFallback() {
-        RecordingJsTarget jsTarget = new RecordingJsTarget();
-        DualPathSimulator sim = new DualPathSimulator(jsTarget);
-
-        sim.reset();
-        // Primary fires first
-        sim.simulateFlushCallback(42);
-        // Fallback fires after — should be no-op
-        sim.simulateFallback();
-
-        assertEquals(2, jsTarget.calls.size()); // Only primary's calls
-        assertEquals("turn.ended:42", jsTarget.calls.get(0));
-    }
-
-    @Test
-    public void fallbackBlocksPrimary() {
-        RecordingJsTarget jsTarget = new RecordingJsTarget();
-        DualPathSimulator sim = new DualPathSimulator(jsTarget);
-
-        sim.reset();
-        // Fallback fires first (primary flush failed)
-        sim.simulateFallback();
-        // Primary fires late — should be no-op
-        sim.simulateFlushCallback(42);
-
-        assertEquals(2, jsTarget.calls.size()); // Only fallback's calls
-        assertEquals("turn.ended:-1", jsTarget.calls.get(0));
-    }
-
-    @Test
-    public void resetAllowsNextTurn() {
-        RecordingJsTarget jsTarget = new RecordingJsTarget();
-        DualPathSimulator sim = new DualPathSimulator(jsTarget);
-
-        // First turn
-        sim.reset();
-        sim.simulateFlushCallback(10);
-        assertEquals(2, jsTarget.calls.size());
-
-        // Second turn — reset allows new delivery
-        sim.reset();
-        assertFalse(sim.isStreamEndSent());
-        sim.simulateFlushCallback(20);
-        assertEquals(4, jsTarget.calls.size());
-        assertEquals("turn.ended:20", jsTarget.calls.get(2));
-    }
-
-    /**
-     * Verify the flush LongConsumer callback contract:
-     * when StreamMessageCoalescer.flush() invokes the callback with a
-     * sequence number, the onStreamEnd signal uses that sequence.
-     */
-    @Test
-    public void flushCallbackPassesSequenceToOnStreamEnd() {
-        RecordingJsTarget jsTarget = new RecordingJsTarget();
-
-        // Simulate what happens when flush(callback) is called:
-        // The callback receives the sequence from the coalescer.
-        final AtomicLong capturedSequence = new AtomicLong(-999);
-        LongConsumer flushCallback = seq -> {
-            capturedSequence.set(seq);
-            jsTarget.publish(com.opencodebuddy.tab.TabEvent.of("turn.ended")
-                    .field("sequence", seq).build());
-        };
-
-        flushCallback.accept(77);
-
-        assertEquals(77, capturedSequence.get());
-        assertEquals(1, jsTarget.calls.size());
-        assertEquals("turn.ended:77", jsTarget.calls.get(0));
+        assertTrue("final transcript.stage must be published", stageIndex >= 0);
+        assertTrue("turn.ended must be published", terminalIndex >= 0);
+        assertTrue("final transcript.stage must precede turn.ended", stageIndex < terminalIndex);
+        assertEquals("repeated finishTurn must not emit a second terminal", 1,
+                target.events.stream().filter(e -> "turn.ended".equals(e.getType())).count());
+        adapter.deactivate();
     }
 
     /**
@@ -257,9 +197,11 @@ public class SessionCallbackAdapterStreamEndTest {
                     if (type == boolean.class) {
                         return Boolean.FALSE;
                     }
+                    if (ModalityState.class.isAssignableFrom(type)) {
+                        return ModalityState.NON_MODAL;
+                    }
                     return null;
                 }
         );
     }
 }
-

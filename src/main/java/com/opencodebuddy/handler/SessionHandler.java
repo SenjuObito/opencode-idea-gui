@@ -758,13 +758,15 @@ public class SessionHandler extends BaseMessageHandler {
                     if (project != null) {
                         OpencodeNotifier.showError(project, "Task failed: " + ex.getMessage());
                     }
-                    targetSession.getState().addMessage(new OpencodeSession.Message(OpencodeSession.Message.Type.ERROR, "发送失败: " + ex.getMessage()));
-                    targetSession.getState().setBusy(false);
-                    targetSession.getState().setLoading(false);
-                    targetSession.getCallbackFacade().notifyMessageUpdate(targetSession.getState().getMessages());
-                    targetSession.getCallbackFacade().notifyStateChange(false, false, ex.getMessage());
+                    String errorMessage = "发送失败: " + ex.getMessage();
+                    targetSession.getState().setError(errorMessage);
+                    targetSession.getState().addMessage(new OpencodeSession.Message(OpencodeSession.Message.Type.ERROR, errorMessage));
+                    if (!targetSession.settleHostTurn("error")) {
+                        targetSession.getCallbackFacade().notifyMessageUpdate(targetSession.getState().getMessages());
+                        targetSession.getCallbackFacade().notifyStateChange(false, false, errorMessage);
+                    }
                     ApplicationManager.getApplication().invokeLater(() -> {
-                        callJavaScript("addErrorMessage", resolvedSessionId, escapeJs("发送失败: " + ex.getMessage()));
+                        callJavaScript("addErrorMessage", resolvedSessionId, escapeJs(errorMessage));
                     });
                     return null;
                 });
@@ -823,41 +825,19 @@ public class SessionHandler extends BaseMessageHandler {
         context.pauseTabQueue(queueTabId);
 
         if (targetSession == null) {
-            // We cannot interrupt what we cannot find — but we must still release
-            // the frontend, otherwise the tab spins forever.
+            // We cannot interrupt what we cannot find. There is no host turn
+            // owner to settle here, so a bare turn.ended without a host turn id
+            // is deliberately not invented: a stale/unowned terminal would be
+            // indistinguishable from the next turn's terminal in the view.
             LOG.warn("[SessionHandler] interrupt: no session found for sessionId=" + targetSessionId
-                    + " tabId=" + tabId + "; releasing frontend state only");
-            if (resolvedSessionId != null && !resolvedSessionId.isBlank()) {
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    context.publishEvent(com.opencodebuddy.tab.TabEvent.of("turn.ended")
-                            .session(resolvedSessionId)
-                            .tab(context.getTabIdForSession(resolvedSessionId))
-                            .build());
-                    context.publishEvent(com.opencodebuddy.tab.TabEvent.of("session.loading")
-                            .session(resolvedSessionId)
-                            .tab(context.getTabIdForSession(resolvedSessionId))
-                            .field("loading", false)
-                            .build());
-                });
-            }
+                    + " tabId=" + tabId);
             return;
         }
 
-        targetSession.interrupt().thenRun(() -> {
-            ApplicationManager.getApplication().invokeLater(() -> {
-                // Authoritative terminal for this session: no empty-string identity,
-                // so the frontend can never mis-attribute it to the active tab.
-                context.publishEvent(com.opencodebuddy.tab.TabEvent.of("turn.ended")
-                        .session(resolvedSessionId)
-                        .tab(context.getTabIdForSession(resolvedSessionId))
-                        .build());
-                context.publishEvent(com.opencodebuddy.tab.TabEvent.of("session.loading")
-                        .session(resolvedSessionId)
-                        .tab(context.getTabIdForSession(resolvedSessionId))
-                        .field("loading", false)
-                        .build());
-            });
-        });
+        // OpencodeSession.interrupt() terminates the host turn through the tab
+        // owner and publishes the single turn.ended (with its host turn id),
+        // flushing the final transcript first. No second direct event is emitted.
+        targetSession.interrupt();
     }
 
     /**
@@ -883,9 +863,10 @@ public class SessionHandler extends BaseMessageHandler {
             rejectCommand(tabId, null, "TAB_NOT_FOUND", "unknown tab " + tabId);
             return;
         }
-        target.restart().thenRun(() -> {
-            ApplicationManager.getApplication().invokeLater(() -> {});
-        });
+        // OpencodeSession.interrupt() terminates the host turn through the tab
+        // owner and publishes the single turn.ended (with its host turn id),
+        // flushing the final transcript first. No second direct event is emitted.
+        target.restart();
     }
 
     /**

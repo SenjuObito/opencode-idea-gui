@@ -5,12 +5,16 @@ import com.opencodebuddy.permission.PermissionRequest;
 import com.opencodebuddy.tab.TabEvent;
 import com.opencodebuddy.tab.TabEventSink;
 import com.google.gson.JsonObject;
+import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.vfs.VirtualFileManager;
-import com.intellij.util.Alarm;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -31,7 +35,8 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
     private final Runnable streamEndCallback;
     private final StreamDeltaThrottler contentDeltaThrottler;
     private final StreamDeltaThrottler thinkingDeltaThrottler;
-    private final Alarm streamEndFallbackAlarm;
+    /** Host turn owner; production binds this to the tab's {@link com.opencodebuddy.tab.TabRecord}. */
+    private final com.opencodebuddy.tab.TabTurnGate turnGate;
     private volatile boolean active = true;
     /**
      * Identity used only when this adapter was built without a coalescer
@@ -42,8 +47,6 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
             com.opencodebuddy.tab.TabStreamRef.EMPTY;
     /** Lock making deactivate() atomic with onMessageUpdate()'s active-check-then-enqueue. */
     private final Object lifecycleLock = new Object();
-    /** Guards against duplicate onStreamEnd delivery from dual-path dispatch. */
-    private volatile boolean streamEndSignalSent = false;
     /** Last terminal error text already pushed as `turn.error`, to avoid duplicate notices. */
     private volatile String lastTerminalError;
     /** One-shot warn when a call has to be dropped for lack of a session id. */
@@ -68,7 +71,7 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
             Runnable streamEndCallback
     ) {
         this(sessionId, streamCoalescer, eventSink, permissionHandler,
-                slashCommandsFetchedSupplier, streamEndCallback, null);
+                slashCommandsFetchedSupplier, streamEndCallback, null, null);
     }
 
     public SessionCallbackAdapter(
@@ -80,6 +83,20 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
             Runnable streamEndCallback,
             String tabId
     ) {
+        this(sessionId, streamCoalescer, eventSink, permissionHandler,
+                slashCommandsFetchedSupplier, streamEndCallback, tabId, null);
+    }
+
+    public SessionCallbackAdapter(
+            String sessionId,
+            StreamMessageCoalescer streamCoalescer,
+            TabEventSink eventSink,
+            PermissionHandler permissionHandler,
+            BooleanSupplier slashCommandsFetchedSupplier,
+            Runnable streamEndCallback,
+            String tabId,
+            com.opencodebuddy.tab.TabTurnGate turnGate
+    ) {
         this.localRef = new com.opencodebuddy.tab.TabStreamRef(
                 tabId, sessionId, "", 0L, null, null);
         this.streamCoalescer = streamCoalescer;
@@ -90,6 +107,7 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
         this.permissionHandler = permissionHandler;
         this.slashCommandsFetchedSupplier = slashCommandsFetchedSupplier;
         this.streamEndCallback = streamEndCallback;
+        this.turnGate = turnGate != null ? turnGate : new LocalTurnGate();
         this.contentDeltaThrottler = new StreamDeltaThrottler(
                 DELTA_THROTTLE_MS,
                 delta -> {
@@ -114,7 +132,44 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
                     }
                 }
         );
-        this.streamEndFallbackAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD);
+    }
+
+    /**
+     * Fallback turn gate for legacy/harness adapters constructed without a
+     * tab record. Production always passes the owning {@link com.opencodebuddy.tab.TabRecord}.
+     */
+    private static final class LocalTurnGate implements com.opencodebuddy.tab.TabTurnGate {
+        private long nextTurnId = 0L;
+        private Long activeTurnId;
+        private final Map<Long, Boolean> settled = new LinkedHashMap<>();
+        private final Deque<Long> order = new ArrayDeque<>();
+
+        @Override
+        public synchronized long beginTurn() {
+            long id = ++nextTurnId;
+            activeTurnId = id;
+            return id;
+        }
+
+        @Override
+        public synchronized boolean settleTurn(long turnId) {
+            if (turnId <= 0 || activeTurnId == null || activeTurnId != turnId
+                    || settled.containsKey(turnId)) {
+                return false;
+            }
+            activeTurnId = null;
+            settled.put(turnId, Boolean.TRUE);
+            order.addLast(turnId);
+            if (order.size() > 256) {
+                settled.remove(order.removeFirst());
+            }
+            return true;
+        }
+
+        @Override
+        public synchronized Long activeTurnId() {
+            return activeTurnId;
+        }
     }
 
     /** The one identity snapshot this adapter publishes with. */
@@ -240,7 +295,6 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
         }
         contentDeltaThrottler.dispose();
         thinkingDeltaThrottler.dispose();
-        streamEndFallbackAlarm.cancelAllRequests();
     }
 
     private boolean isInactive() {
@@ -268,18 +322,20 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
             if (isInactive()) {
                 return;
             }
-            // No "suppress loading=false while streaming" guard here any more.
-            // It existed because the turn's terminal signal was unreliable, so a
-            // premature clearing had to be blocked. The daemon now emits an
-            // explicit, per-session, idempotent [TURN_END], and this session's
-            // callback is the only writer of its own loading state — so a
-            // loading=false that arrives here is authoritative and must be
-            // delivered, not deferred to a stream end that may never come.
             if (!hasIdentity()) {
                 warnUnattributedOnce("loading state");
                 return;
             }
-            publish("session.loading", getTargetSessionId(), b -> b.field("loading", loading));
+            // `session.loading` is the history/recovery loading projection. A
+            // running turn is represented by turn.started/turn.ended instead:
+            // sending sets busy+loading together, so only the non-busy loading
+            // state is a real history/restore load. Keeping the two domains
+            // separate is what stops the composer's stop button from inheriting
+            // a loading flag that belongs to another lifecycle.
+            boolean historyLoading = loading && !busy;
+            if (historyLoading || (!busy && !loading)) {
+                publish("session.loading", getTargetSessionId(), b -> b.field("loading", historyLoading));
+            }
             if (error != null && !error.isBlank()) {
                 if (!error.equals(lastTerminalError)) {
                     lastTerminalError = error;
@@ -447,111 +503,106 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
 
     // ===== Streaming callback methods =====
 
+    /**
+     * Start the protocol turn on this tab.
+     *
+     * <p>Called when the host accepts a send, before the daemon has produced
+     * any stream event. The tab owns the turn identity; this adapter only
+     * publishes {@code turn.started} with that id.</p>
+     */
+    public long startTurn() {
+        if (isInactive()) {
+            return -1L;
+        }
+        final long turnId = turnGate.beginTurn();
+        if (turnId <= 0) {
+            return -1L;
+        }
+        if (!hasRoute()) {
+            warnUnattributedOnce("turn start");
+            return turnId;
+        }
+        publish("turn.started", identity().routableSessionId(), b -> b.turn(turnId));
+        return turnId;
+    }
+
     @Override
     public void onStreamStart() {
         if (isInactive()) {
             return;
         }
-        // Cancel any stale fallback alarm from the previous turn to prevent
-        // it from firing during the new turn's streaming phase.
-        streamEndFallbackAlarm.cancelAllRequests();
         contentDeltaThrottler.reset();
         thinkingDeltaThrottler.reset();
-        streamCoalescer.onStreamStart();
-        ApplicationManager.getApplication().invokeLater(() -> {
-            if (isInactive() || !hasRoute()) {
-                if (!isInactive()) {
-                    warnUnattributedOnce("stream start");
-                }
-                return;
-            }
-            publish("session.loading", getTargetSessionId(), b -> b.field("loading", true));
-            publish("turn.started", getTargetSessionId(), b -> b);
-            LOG.debug("Stream started - notified frontend with loading=true");
-        });
+        if (streamCoalescer != null) {
+            streamCoalescer.onStreamStart();
+        }
+        // Production starts the turn when the send is accepted. Direct
+        // harnesses/tests that only drive stream markers still get a turn; the
+        // TabRecord gate makes the extra call a no-op if a turn already runs.
+        if (turnGate.activeTurnId() == null) {
+            startTurn();
+        }
     }
 
+    /**
+     * Close the data stream boundary.
+     *
+     * <p>This is not the turn terminal: it only flushes the remaining deltas
+     * and legacy snapshot. The tab turn owner settles the turn from the
+     * authoritative terminal signal, so the view cannot flip back to idle
+     * while a turn still exists.</p>
+     */
     @Override
     public void onStreamEnd() {
         if (isInactive()) {
             return;
         }
-        // Reset the signal guard so this turn's dual-path dispatch can proceed.
-        // Thread-safety: this runs on the process reader thread; the callbacks that
-        // read/write streamEndSignalSent all run on EDT (via invokeLater or Alarm).
-        // The reset happens-before flush() schedules any callbacks, so no race exists.
-        streamEndSignalSent = false;
-
-        // Each step is wrapped in safeRun so that a failure in one step
-        // (e.g., flushNow throwing due to a disposed throttler, or JCEF
-        // rejecting a large payload) does not prevent the critical
-        // onStreamEnd signal from reaching the frontend.
         safeRun("contentDeltaThrottler.flushNow", contentDeltaThrottler::flushNow);
         safeRun("thinkingDeltaThrottler.flushNow", thinkingDeltaThrottler::flushNow);
-        safeRun("streamCoalescer.onStreamEnd", streamCoalescer::onStreamEnd);
-
-        // ── Dual-path onStreamEnd delivery ──
-        //
-        // Primary path: chain onStreamEnd inside the flush callback. The callback
-        // runs on the EDT *after* the updateMessages JS call has been dispatched,
-        // guaranteeing the frontend receives the final message snapshot before the
-        // stream-end signal.
-        //
-        // Fallback path: an independent Alarm fires after 300ms. This covers the
-        // scenario where the flush's 3-layer async pipeline fails silently (JCEF
-        // large payload rejection, disposed browser, JSON serialization OOM).
-        //
-        // The frontend's onStreamEnd is idempotent (per-turn guard), so receiving
-        // both signals is harmless — only the first takes effect.
-
-        // Primary: ordered delivery via flush callback
-        streamCoalescer.flush(sequence -> {
-            if (streamEndSignalSent) {
-                return;
-            }
-            streamEndSignalSent = true;
-            streamEndFallbackAlarm.cancelAllRequests();
-            sendStreamEndToFrontend(sequence);
-        });
-
-        // Fallback: independent delivery after timeout
-        streamEndFallbackAlarm.cancelAllRequests();
-        streamEndFallbackAlarm.addRequest(() -> {
-            if (streamEndSignalSent || isInactive()) {
-                return;
-            }
-            streamEndSignalSent = true;
-            LOG.warn("Stream end signal delivered via fallback (primary flush callback did not fire within 300ms)");
-            sendStreamEndToFrontend(-1);
-        }, 300);
+        if (streamCoalescer != null) {
+            safeRun("streamCoalescer.onStreamEnd", streamCoalescer::onStreamEnd);
+            safeRun("streamCoalescer.flush", () -> streamCoalescer.flush(null));
+        }
     }
 
     /**
-     * Send the onStreamEnd signal and associated cleanup to the frontend.
-     * Called from either the primary (flush callback) or fallback (Alarm) path.
+     * Settle the active host turn and publish the one terminal event.
      *
-     * @param sequence the flush sequence number, or -1 if fired from fallback
+     * <p>The tab gate is the first-wins authority: a duplicate or stale
+     * terminal is dropped before any transcript or event is emitted. The final
+     * transcript stage is published synchronously before {@code turn.ended},
+     * and both travel through the same per-tab event lane in that order.</p>
      */
-    private void sendStreamEndToFrontend(long sequence) {
-        if (isInactive()) {
-            LOG.debug("Skipping sendStreamEndToFrontend — adapter deactivated (sequence=" + sequence + ")");
-            return;
+    public boolean finishTurn(long turnId, String reason) {
+        if (isInactive() || !hasRoute()) {
+            return false;
         }
-        if (!hasRoute()) {
-            // Never emit an un-addressed terminal: without a tab or a session
-            // the frontend cannot tell which spinner to clear, and guessing the
-            // active tab is how stopping one session cleared another's spinner.
-            warnUnattributedOnce("onStreamEnd");
-            return;
+        if (!turnGate.settleTurn(turnId)) {
+            return false;
         }
-        safeRun("publish(turn.ended)", () ->
-                publish("turn.ended", getTargetSessionId(), b -> b.field("sequence", sequence)));
-        safeRun("publish(session.loading)", () ->
-                publish("session.loading", getTargetSessionId(), b -> b.field("loading", false)));
+        if (streamCoalescer != null) {
+            safeRun("flushTranscriptNow", streamCoalescer::flushTranscriptNow);
+        }
+        final String normalizedReason = reason != null && !reason.isBlank() ? reason : "idle";
+        publish("turn.ended", identity().routableSessionId(), b -> b
+                .turn(turnId)
+                .field("reason", normalizedReason));
         if (streamEndCallback != null) {
             safeRun("streamEndCallback", streamEndCallback);
         }
-        LOG.debug("Stream ended - notified frontend (sequence=" + sequence + ")");
+        return true;
+    }
+
+    /** Settle whichever host turn is active on this tab. */
+    public boolean finishActiveTurn(String reason) {
+        if (isInactive()) {
+            return false;
+        }
+        Long active = turnGate.activeTurnId();
+        if (active == null) {
+            return false;
+        }
+        return finishTurn(active, reason);
     }
 
     private static void safeRun(String label, Runnable action) {
@@ -562,31 +613,58 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
         }
     }
 
+    private static void runOnEdt(Runnable action) {
+        Application application = ApplicationManager.getApplication();
+        if (application == null || application.isDispatchThread()) {
+            action.run();
+            return;
+        }
+        application.invokeLater(action);
+    }
+
     /**
-     * Forward the daemon's session-scoped turn terminal to the webview.
+     * Forward the daemon's session-scoped turn terminal to the tab owner.
      *
-     * <p>Sent to the session named by the payload — not to the active tab — so a
-     * background session's spinner clears when its turn actually ends. The
-     * webview keys this on {@code (sessionId, turnId)} and ignores repeats, which
-     * is what makes it safe for this signal to arrive alongside (or instead of)
-     * {@code onStreamEnd} and {@code showLoading(false)}.</p>
+     * <p>The payload's daemon turn id is used for ledger grouping only; the
+     * protocol turn id is the host-allocated one captured before scheduling.
+     * That keeps a late terminal from another turn from settling a newer turn
+     * even when it arrives on the same session.</p>
      */
     @Override
     public void onTurnEnd(String jsonContent) {
         if (isInactive() || jsonContent == null || jsonContent.isBlank()) {
             return;
         }
-        if (!hasIdentity()) {
+        if (!hasRoute()) {
             warnUnattributedOnce("turn terminal");
             return;
         }
-        final String targetSessionId = getTargetSessionId();
-        ApplicationManager.getApplication().invokeLater(() -> {
+        final Long targetTurnId = turnGate.activeTurnId();
+        if (targetTurnId == null) {
+            return;
+        }
+        final String reason = parseTerminalReason(jsonContent);
+        runOnEdt(() -> {
             if (isInactive()) {
                 return;
             }
-            publish("turn.settled", targetSessionId, b -> b.json("terminal", jsonContent));
+            finishTurn(targetTurnId, reason);
         });
+    }
+
+    private static String parseTerminalReason(String jsonContent) {
+        try {
+            JsonObject payload = com.google.gson.JsonParser.parseString(jsonContent.trim()).getAsJsonObject();
+            if (payload.has("reason") && !payload.get("reason").isJsonNull()) {
+                String reason = payload.get("reason").getAsString();
+                if (reason != null && !reason.isBlank()) {
+                    return reason;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Not JSON — fall through to the neutral reason.
+        }
+        return "idle";
     }
 
     @Override
@@ -868,10 +946,5 @@ public class SessionCallbackAdapter implements OpencodeSession.SessionCallback {
      */
     public void dispose() {
         deactivate();
-        try {
-            streamEndFallbackAlarm.dispose();
-        } catch (Exception e) {
-            LOG.warn("Failed to dispose streamEndFallbackAlarm: " + e.getMessage());
-        }
     }
 }

@@ -174,7 +174,7 @@ public class TabQueueTest {
      * The terminal can arrive while the tab still looks streaming.
      *
      * <p>{@code TabState.STREAMING} is a projection maintained by the adapter's
-     * start/end callbacks; {@code turn.settled} can land before that projection
+     * start/end callbacks; {@code turn.ended} can land before that projection
      * is cleared. Judging the settlement on it used to strand the queue: the
      * in-flight item was completed, the next one was refused, and nothing
      * re-checked afterwards — the outbox then only moved when the user manually

@@ -133,7 +133,10 @@ public final class TabRegistry {
         }
 
         record.setSessionResources(sessionId, session, adapter, coalescer);
-        record.setState(TabState.BOUND);
+        // The host turn starts when a send is accepted, which can be before a
+        // brand-new session id arrives. Binding the session must not demote an
+        // active turn's state to BOUND.
+        record.setState(record.hasActiveTurn() ? TabState.STREAMING : TabState.BOUND);
         record.bumpEpoch();
         // The binding changed the session, the ledger and the epoch in one
         // step. Publish them to the transport as one immutable snapshot; a
@@ -213,7 +216,8 @@ public final class TabRegistry {
                     record.isStreaming(),
                     record.getState() == TabState.LOADING_HISTORY,
                     record.getEpoch(),
-                    record.getSettings().isAutoOpenFileEnabled()));
+                    record.getSettings().isAutoOpenFileEnabled(),
+                    record.activeTurnId()));
         }
         return result;
     }

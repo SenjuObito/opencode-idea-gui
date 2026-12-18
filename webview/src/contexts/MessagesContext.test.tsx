@@ -77,24 +77,29 @@ describe('MessagesContext', () => {
     expect(result.current.status).toBe('working');
   });
 
-  it('keeps turnActive true while either phase of the turn is still running', () => {
+  it('derives turnActive only from the explicit activeTurnId, not loading/streamingActive', () => {
     const { result } = renderHook(() => useMessages(), { wrapper });
-
-    act(() => {
-      result.current.setLoading(false);
-      result.current.setStreamingActive(true);
-    });
-    expect(result.current.turnActive).toBe(true);
+    const store = getTabStore();
 
     act(() => {
       result.current.setLoading(true);
-      result.current.setStreamingActive(false);
+      result.current.setStreamingActive(true);
+    });
+    expect(result.current.turnActive).toBe(false);
+
+    act(() => {
+      store.updateActiveTab((tab) => ({ ...tab, activeTurnId: 0 }));
     });
     expect(result.current.turnActive).toBe(true);
 
     act(() => {
       result.current.setLoading(false);
       result.current.setStreamingActive(false);
+    });
+    expect(result.current.turnActive).toBe(true);
+
+    act(() => {
+      store.updateActiveTab((tab) => ({ ...tab, activeTurnId: null }));
     });
     expect(result.current.turnActive).toBe(false);
   });
@@ -109,28 +114,28 @@ describe('MessagesContext', () => {
     });
     const store = getTabStore();
     store.setTabs([
-      tab('tab-1', { loading: true, streamingActive: false }),
-      tab('tab-2', { loading: false, streamingActive: true }),
+      tab('tab-1', { loading: true, streamingActive: true, activeTurnId: 1 }),
+      tab('tab-2', { loading: false, streamingActive: false, activeTurnId: 0 }),
     ]);
     store.setActiveTabId('tab-1');
 
     const { result } = renderHook(() => useMessages(), { wrapper });
     expect(result.current.loading).toBe(true);
-    expect(result.current.streamingActive).toBe(false);
+    expect(result.current.streamingActive).toBe(true);
     expect(result.current.turnActive).toBe(true);
 
     act(() => {
       store.setActiveTabId('tab-2');
     });
     expect(result.current.loading).toBe(false);
-    expect(result.current.streamingActive).toBe(true);
+    expect(result.current.streamingActive).toBe(false);
     expect(result.current.turnActive).toBe(true);
 
     act(() => {
-      result.current.setStreamingActive(false);
+      store.updateActiveTab((t) => ({ ...t, activeTurnId: null }));
     });
     expect(result.current.turnActive).toBe(false);
-    expect(store.findById('tab-1')?.loading).toBe(true);
+    expect(store.findById('tab-1')?.activeTurnId).toBe(1);
   });
 
   it('updates subagentHistories with functional setter', () => {

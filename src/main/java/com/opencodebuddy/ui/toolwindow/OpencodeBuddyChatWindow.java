@@ -20,7 +20,6 @@ import com.opencodebuddy.tab.TabCommandRouter;
 import com.opencodebuddy.tab.TabRecord;
 import com.opencodebuddy.tab.TabRegistry;
 import com.opencodebuddy.tab.TabSessionFactory;
-import com.opencodebuddy.tab.TurnId;
 import com.opencodebuddy.settings.OpenCodeBuddySettingsService;
 import com.opencodebuddy.ui.ChatWindowDelegate;
 import com.opencodebuddy.ui.EditorContextTracker;
@@ -2207,29 +2206,29 @@ public class OpencodeBuddyChatWindow {
      * user reloads the window.</p>
      */
     public void settleStreamingTabsOnDaemonRestart() {
-        // The in-flight queue item was already accepted by the server; its turn
-        // died with the daemon. Pending items stay queued. This also covers a
-        // tab that never reached STREAMING, whose in-flight item would
-        // otherwise wait forever.
+        // The in-flight queue items were accepted before the daemon died; its
+        // turns cannot finish. Complete the waiters, then settle each live tab's
+        // host turn through its owner so the terminal carries the real turnId,
+        // flushes the final transcript first, and cannot clear a newer turn.
         tabQueuePump.onDaemonDied();
         for (TabRecord record : tabRegistry.liveTabs()) {
-            if (!record.isStreaming()) {
+            if (!record.hasActiveTurn() && !record.isStreaming()) {
                 continue;
             }
-            String sessionId = record.getSessionIdString();
-            String tabId = record.getTabId().value();
-            publishTabEvent(com.opencodebuddy.tab.TabEvent.of("turn.ended")
-                    .session(sessionId)
-                    .tab(tabId)
-                    .field("reason", "daemon_restart")
-                    .build());
-            publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loading")
-                    .session(sessionId)
-                    .tab(tabId)
-                    .field("loading", false)
-                    .build());
-            tabRegistry.markStreaming(TabId.of(tabId), false);
-            LOG.info("[Tab] settled the streaming turn of " + tabId + " (daemon restart)");
+            OpencodeSession session = record.getSession();
+            boolean settled = session != null && session.settleHostTurn("daemon_restart");
+            if (!settled) {
+                SessionCallbackAdapter adapter = record.getAdapter();
+                settled = adapter != null && adapter.finishActiveTurn("daemon_restart");
+            }
+            if (!settled) {
+                Long activeTurnId = record.activeTurnId();
+                if (activeTurnId != null) {
+                    record.settleTurn(activeTurnId);
+                }
+            }
+            LOG.info("[Tab] settled the streaming turn of " + record.getTabId().value()
+                    + " (daemon restart)");
         }
     }
 
@@ -2264,19 +2263,19 @@ public class OpencodeBuddyChatWindow {
         if ("tab.title.changed".equals(event.getType())) {
             addressed = applyTitleEvent(addressed);
         }
-        applyQueueLifecycle(addressed);
         recordTabMetrics(addressed);
         tabEventBus.publish(addressed);
+        applyQueueLifecycle(addressed);
         maybeLogBridgeMetrics();
     }
 
     /**
      * The queue consumes the same terminal signals the view does.
      *
-     * <p>{@code turn.settled}/{@code turn.ended} consume the in-flight item;
-     * {@code session.loading=false} is only a "maybe idle" nudge;
-     * {@code command.rejected} releases an item whose send never started, so a
-     * rejected request cannot leave the pump waiting forever.</p>
+     * <p>{@code turn.ended} is the sole turn terminal and consumes the
+     * in-flight item; {@code session.loading=false} is only a "maybe idle"
+     * nudge; {@code command.rejected} releases an item whose send never
+     * started, so a rejected request cannot leave the pump waiting forever.</p>
      */
     private void applyQueueLifecycle(com.opencodebuddy.tab.TabEvent event) {
         if (tabQueuePump == null || event == null) {
@@ -2287,7 +2286,7 @@ public class OpencodeBuddyChatWindow {
             return;
         }
         String type = event.getType();
-        if ("turn.settled".equals(type) || "turn.ended".equals(type)) {
+        if ("turn.ended".equals(type)) {
             tabQueuePump.onTabSettled(record);
             return;
         }
@@ -2448,6 +2447,15 @@ public class OpencodeBuddyChatWindow {
         }
         TabRecord record = tabRegistry.findBySession(sessionId);
         return record != null ? record.getTabId().value() : null;
+    }
+
+    /** The host turn currently running on the session's tab, or null. */
+    public Long activeTurnIdForSession(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return null;
+        }
+        TabRecord record = tabRegistry.findBySession(sessionId);
+        return record != null ? record.activeTurnId() : null;
     }
 
     public String getSessionId() {
@@ -2780,14 +2788,9 @@ public class OpencodeBuddyChatWindow {
                 permissionHandler,
                 () -> slashCommandsFetched,
                 () -> onStreamEnded(targetSessionId),
-                tabRefId
+                tabRefId,
+                owner
         ) {
-            @Override
-            public void onStreamStart() {
-                super.onStreamStart();
-                markTabStreaming(targetSessionId, true);
-            }
-
             @Override
             public void onSessionIdReceived(String newSessionId) {
                 super.onSessionIdReceived(newSessionId);
@@ -2825,53 +2828,8 @@ public class OpencodeBuddyChatWindow {
                     }
                 }
             }
-
-            @Override
-            public void onTurnEnd(String jsonContent) {
-                if (tabRefId != null && !acceptTurnTerminal(tabRefId, jsonContent)) {
-                    LOG.debug("[Tab] duplicate turn terminal ignored for " + tabRefId);
-                    return;
-                }
-                super.onTurnEnd(jsonContent);
-            }
         };
         return newAdapter;
-    }
-
-    /**
-     * First-wins gate for a tab's turn terminal.
-     *
-     * <p>The daemon marker, the stream-end path and the interrupted-close path
-     * can all report the same turn. Only the first report is forwarded, so a
-     * late terminal from an older turn cannot clear a newer turn's spinner.</p>
-     *
-     * @return {@code true} when the terminal should be forwarded
-     */
-    private boolean acceptTurnTerminal(String tabId, String jsonContent) {
-        TurnId turnId = parseTurnId(jsonContent);
-        if (turnId == null) {
-            return true;
-        }
-        TabRecord record = tabRegistry.get(TabId.of(tabId));
-        if (record == null || record.isClosed()) {
-            return true;
-        }
-        return record.markTurnEnded(turnId);
-    }
-
-    private static TurnId parseTurnId(String jsonContent) {
-        if (jsonContent == null || jsonContent.isBlank()) {
-            return null;
-        }
-        try {
-            JsonObject payload = JsonParser.parseString(jsonContent).getAsJsonObject();
-            if (!payload.has("turnId") || payload.get("turnId").isJsonNull()) {
-                return null;
-            }
-            return TurnId.tryParse(payload.get("turnId").getAsString());
-        } catch (RuntimeException e) {
-            return null;
-        }
     }
 
     /**
@@ -3112,6 +3070,10 @@ public class OpencodeBuddyChatWindow {
             packet.addProperty("sessionId", sId);
             packet.addProperty("isStreaming", targetSession.isBusy());
             packet.addProperty("loading", targetSession.isLoading());
+            Long activeTurnId = activeTurnIdForSession(sId);
+            if (activeTurnId != null) {
+                packet.addProperty("activeTurnId", activeTurnId);
+            }
             if (targetSession.getState().getRevertState() != null) {
                 packet.addProperty("revertBoundaryId", targetSession.getState().getRevertState().messageId);
             }
@@ -4316,28 +4278,6 @@ public class OpencodeBuddyChatWindow {
     }
 
     /**
-     * Apply one tab's streaming flag and return that record.
-     *
-     * @return the tab the flag belongs to, or null when the id resolves to no
-     *         live tab (legacy session-only paths).
-     */
-    private TabRecord markTabStreaming(String targetSessionId, boolean streaming) {
-        TabRecord record = null;
-        if (targetSessionId != null && !targetSessionId.isBlank()) {
-            record = tabRegistry.get(TabId.of(targetSessionId));
-            if (record == null) {
-                record = tabRegistry.findBySession(targetSessionId);
-            }
-        } else if (activeTabId != null) {
-            record = tabRegistry.get(TabId.of(activeTabId));
-        }
-        if (record != null) {
-            tabRegistry.markStreaming(record.getTabId(), streaming);
-        }
-        return record;
-    }
-
-    /**
      * Scheduling lane for one webview call: the tab that owns the first
      * argument (a canonical session id or a tab id). Only scheduling uses this
      * guess; ownership of a message is still decided by the daemon/session
@@ -4405,20 +4345,10 @@ public class OpencodeBuddyChatWindow {
     }
 
     private void onStreamEnded(String targetSessionId) {
-        TabRecord endedTab = markTabStreaming(targetSessionId, false);
-        // Clear the tab's streaming projection and then wake its outbox.
-        //
-        // The terminal events (`turn.ended`, `session.loading=false`,
-        // `turn.settled`) are published from inside this same stream-end chain,
-        // i.e. *before* the handler that owns this callback has cleared the
-        // session's busy/loading flags. A settlement judged at that moment is
-        // refused, and nothing used to re-check afterwards — the queue then sat
-        // still until the user manually enqueued one more message, which
-        // released exactly one item. Deferring the nudge to the next EDT pass
-        // means it runs after those flags are authoritative.
-        if (endedTab != null && tabQueuePump != null) {
-            ApplicationManager.getApplication().invokeLater(() -> tabQueuePump.onTabIdle(endedTab));
-        }
+        // Host turn lifecycle (STREAMING -> BOUND, turn.ended, queue release)
+        // is driven by the tab owner's settlement in publishTabEvent. This
+        // callback is only the completion notification for a naturally
+        // finished turn.
         OpencodeSession target = targetSessionId != null ? getSession(targetSessionId) : getSession();
         if (target == null) {
             target = getSession();
@@ -4474,25 +4404,46 @@ public class OpencodeBuddyChatWindow {
                     .session(sid)
                     .tab(resolvedTabId)
                     .build());
-            publishTabEvent(com.opencodebuddy.tab.TabEvent.of("turn.ended")
-                    .session(sid)
-                    .tab(resolvedTabId)
-                    .field("sequence", -1)
-                    .build());
-            publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loading")
-                    .session(sid)
-                    .tab(resolvedTabId)
-                    .field("loading", false)
-                    .build());
             com.opencodebuddy.notifications.OpencodeNotifier.clearStatus(project);
         });
 
         if (target != null) {
-            target.interrupt().thenRun(release);
-        } else {
-            // The session is already gone; the tab still has to stop spinning.
+            // Interrupt settles the host turn through the tab owner, so the
+            // single turn.ended carries the host turnId and final transcript.
+            target.interrupt();
             release.run();
+        } else {
+            // The session object is already gone, but the tab record may still
+            // own the active host turn. Settle that owner rather than emitting
+            // an unattributed terminal.
+            release.run();
+            settleTabTurnOwned(resolvedTabId, sid, "permission_denied");
         }
+    }
+
+    private boolean settleTabTurnOwned(String tabId, String sessionId, String reason) {
+        TabRecord record = null;
+        try {
+            if (tabId != null && !tabId.isBlank()) {
+                record = findTabRecord(tabId);
+            }
+        } catch (IllegalArgumentException ignored) {
+            record = null;
+        }
+        if (record == null && sessionId != null && !sessionId.isBlank()) {
+            record = tabRegistry.findBySession(sessionId);
+        }
+        OpencodeSession session = record != null ? record.getSession()
+                : (sessionId != null && !sessionId.isBlank() ? getSession(sessionId) : null);
+        if (session != null && session.settleHostTurn(reason)) {
+            return true;
+        }
+        SessionCallbackAdapter adapter = record != null ? record.getAdapter() : null;
+        if (adapter != null && adapter.finishActiveTurn(reason)) {
+            return true;
+        }
+        Long activeTurnId = record != null ? record.activeTurnId() : null;
+        return activeTurnId != null && record.settleTurn(activeTurnId);
     }
 
     // ==================== Code Snippets ====================

@@ -69,6 +69,7 @@ const createDetachedTab = (): SessionTabData => ({
   transcript: new TabTranscript(),
   loading: false,
   streamingActive: false,
+  activeTurnId: null,
   isThinking: false,
   status: undefined,
   turnStartedAt: null,

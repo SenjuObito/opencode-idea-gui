@@ -320,4 +320,29 @@ describe('useMessageSender - /context command', () => {
     expect(payload.permissionMode).toBe('plan');
     expect(payload.reasoningEffort).toBe('high');
   });
+
+  it('marks an explicit optimistic pending turn when a send starts on an idle tab', () => {
+    const opts = createOptions();
+    const { result } = renderHook(() => useMessageSender(opts));
+    expect(getTabStore().findById('tab-1')?.activeTurnId ?? null).toBeNull();
+
+    act(() => {
+      result.current.handleSubmit('hello');
+    });
+
+    expect(opts.setLoading).toHaveBeenCalledWith(true);
+    expect(getTabStore().findById('tab-1')?.activeTurnId).toBe(0);
+  });
+
+  it('keeps an already-running host turn id when a send is optimistically queued', () => {
+    getTabStore().updateTab('tab-1', (tab) => ({ ...tab, activeTurnId: 12 }));
+    const opts = createOptions();
+    const { result } = renderHook(() => useMessageSender(opts));
+
+    act(() => {
+      result.current.handleSubmit('hello');
+    });
+
+    expect(getTabStore().findById('tab-1')?.activeTurnId).toBe(12);
+  });
 });

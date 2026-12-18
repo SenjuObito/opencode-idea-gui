@@ -43,7 +43,6 @@ public final class EventCatalog {
         // ── turn & message ─────────────────────────────────────────────────
         byType.put("turn.started", "onStreamStart");
         byType.put("turn.ended", "onStreamEnd");
-        byType.put("turn.settled", "onTurnEnd");
         byType.put("turn.retry", "updateRetryStatus");
         byType.put("turn.error", "onTerminalError");
         byType.put("turn.heartbeat", "onStreamingHeartbeat");

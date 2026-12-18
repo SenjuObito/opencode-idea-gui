@@ -24,6 +24,18 @@ import { messagesFromRecordDoc } from '../../../store/recordDocAdapter';
  */
 const sessionTurnStartTimes = new Map<string, number>();
 
+/** Parse a host-assigned positive turn id from an envelope/payload value. */
+function parseHostTurnId(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
 /**
  * Pour every tool_use_id carried by tool_result blocks inside one message's raw
  * into the supplied accumulator.
@@ -213,6 +225,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // The identity travels in the envelope, the content in the payload.
     const targetSessionId: string | null = env?.sessionId ?? null;
     const targetTabId: string | null = env?.tabId ?? null;
+    const hostTurnId = parseHostTurnId(env?.turnId ?? _payload?.turnId);
 
     const tabStore = getTabStore();
     const hasTabs = tabStore.size() > 0;
@@ -220,6 +233,14 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // No tab owns this identity: a closed tab has nowhere to write, and falling
     // through would start the stream of whichever tab is on screen.
     if (hasTabs && !ownerTabId) return;
+    const ownerRecord = ownerTabId ? tabStore.findById(ownerTabId) : null;
+    // Repeated turn.started for the turn already live is idempotent. When the
+    // runtime refs were wiped (webview reload replay), still let it rebuild
+    // the local stream refs while keeping the same activeTurnId.
+    if (hostTurnId != null && ownerRecord?.activeTurnId === hostTurnId && isStreamingRef.current) {
+      return;
+    }
+    const activeTurnId = hostTurnId ?? 0;
     const isBackground = Boolean(ownerTabId) && !tabStore.isActiveTab(ownerTabId);
     if (isBackground) {
       const now = Date.now();
@@ -230,6 +251,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
         t.streamingActive = true;
         t.loading = true;
         t.turnStartedAt = now;
+        t.activeTurnId = activeTurnId;
       };
       tabStore.updateTab(ownerTabId, markStarted);
       return;
@@ -262,6 +284,20 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       ?? options.currentSessionIdRef?.current; // legacy-allow: a window with no tab strip has only the view's session
     if (turnSessionId) {
       sessionTurnStartTimes.set(turnSessionId, turnNow);
+    }
+    const markStarted = (t: any) => {
+      t.streamingActive = true;
+      t.loading = true;
+      t.turnStartedAt = turnNow;
+      t.activeTurnId = activeTurnId;
+    };
+    if (ownerTabId) {
+      tabStore.updateTab(ownerTabId, markStarted);
+    } else {
+      tabStore.updateActiveTab((t: any) => {
+        markStarted(t);
+        return t;
+      });
     }
     streamingContentRef.current = '';
     streamingThinkingRef.current = '';
@@ -335,6 +371,18 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
   const ensureStreamingActive = (): void => {
     if (isStreamingRef.current) return;
     isStreamingRef.current = true;
+    // Streaming activity is proof of a running turn even when the start signal
+    // was missed. It only marks the explicit turn pending when the tab knows no
+    // host turn id yet; the real host id from turn.started is never overwritten.
+    getTabStore().updateActiveTab((tab: any) => ({
+      ...tab,
+      activeTurnId: tab.activeTurnId ?? 0,
+      streamingActive: true,
+    }));
+    if (streamingTurnIdRef.current <= 0) {
+      turnIdCounterRef.current += 1;
+      streamingTurnIdRef.current = turnIdCounterRef.current;
+    }
     setStreamingActive(true);
     startStallWatchdog();
   };
@@ -351,6 +399,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
   const markTabStreamingForDelta = (t: any): void => {
     t.streamingActive = true;
     t.loading = true;
+    t.activeTurnId = t.activeTurnId ?? 0;
   };
 
   const onContentDelta = (payload: HostEventPayload | undefined, env?: HostEventEnvelope) => {
@@ -390,6 +439,7 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     const markThinking = (t: any) => {
       t.streamingActive = true;
       t.loading = true;
+      t.activeTurnId = t.activeTurnId ?? 0;
       t.isThinking = true;
     };
 
@@ -457,11 +507,15 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     setTimeout(tick, 50);
   };
 
+  const processedHostTurnEnds = new Set<string>();
+
   const onStreamEnd = (payload: HostEventPayload | undefined, env?: HostEventEnvelope) => {
     let targetSessionId: string | null = env?.sessionId ?? null;
     const sequence = payload?.sequence as string | number | undefined;
     // The host names the owning tab: routing by tab id is exact.
     const targetTabId = env?.tabId ?? null;
+    const terminalTurnId = readJson<{ turnId?: unknown }>(payload?.terminal)?.turnId;
+    const hostTurnId = parseHostTurnId(env?.turnId ?? payload?.turnId ?? terminalTurnId);
 
     // A terminal with no identity is dropped rather than applied to the active
     // tab: applying it there is how stopping session B cleared session A's
@@ -472,7 +526,9 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     const finishTurn = (t: any) => {
       t.streamingActive = false;
       t.loading = false;
+      t.isThinking = false;
       t.turnStartedAt = null;
+      t.activeTurnId = null;
     };
 
     const tabStore = getTabStore();
@@ -480,8 +536,32 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // A terminal for a session no tab owns (a closed tab) has no spinner to
     // clear; applying it to the active tab would stop an unrelated turn.
     if (tabStore.size() > 0 && !ownerTabId) return;
+    const ownerRecord = ownerTabId ? tabStore.findById(ownerTabId) : tabStore.getActiveTab();
+    const hostTerminalKey = hostTurnId != null
+      ? `${ownerTabId ?? targetSessionId}#${hostTurnId}`
+      : null;
+    if (hostTerminalKey != null && processedHostTurnEnds.has(hostTerminalKey)) {
+      return;
+    }
+    if (hostTurnId != null && ownerRecord) {
+      const active = ownerRecord.activeTurnId ?? null;
+      // Only a terminal that identifies the turn the tab is actually running
+      // may clear it. An optimistic pending (0) accepts the first host
+      // terminal; a positive id mismatch is a stale terminal for another turn.
+      if (active != null && active !== 0 && active !== hostTurnId) {
+        return;
+      }
+      if (active == null && !ownerRecord.streamingActive && !ownerRecord.loading) {
+        return;
+      }
+    }
+
     const isBackground = Boolean(ownerTabId) && !tabStore.isActiveTab(ownerTabId);
     if (isBackground) {
+      if (hostTerminalKey != null) {
+        processedHostTurnEnds.add(hostTerminalKey);
+        if (processedHostTurnEnds.size > 256) processedHostTurnEnds.clear();
+      }
       sessionTurnStartTimes.delete(targetSessionId);
       tabStore.updateTab(ownerTabId, (t: any) => {
         finishTurn(t);
@@ -525,8 +605,16 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
       // tool_use as denied: on an errored/aborted turn the tool_result never
       // arrives, and without this the last tool card spins forever. Idempotent
       // (a no-op when everything is already resolved or already denied).
+      if (hostTerminalKey != null) {
+        processedHostTurnEnds.add(hostTerminalKey);
+        if (processedHostTurnEnds.size > 256) processedHostTurnEnds.clear();
+      }
       finalizeUnresolvedToolUses();
       return;
+    }
+    if (hostTerminalKey != null) {
+      processedHostTurnEnds.add(hostTerminalKey);
+      if (processedHostTurnEnds.size > 256) processedHostTurnEnds.clear();
     }
 
     clearStallWatchdog();
@@ -654,6 +742,18 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     // Mark this turn as processed — idempotency guard for dual-path delivery
     window.__streamEndProcessedTurnId = endedStreamingTurnId;
     window.__pendingLiveDraftJson = null;
+
+    // Clear the explicit host turn state on the owning tab. The function's
+    // setters above update React projections; this direct tab write also records
+    // activeTurnId=null so an old/settled turn can never stay busy.
+    tabStore.updateActiveTab((t: any) => ({
+      ...t,
+      streamingActive: false,
+      loading: false,
+      isThinking: false,
+      turnStartedAt: null,
+      activeTurnId: null,
+    }));
   };
 
   // Permission denied callback — kept as a no-op for backward compatibility.
@@ -722,65 +822,8 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     window.__lastStreamActivityAt = Date.now();
   };
 
-  // ── [TURN_END]: the daemon's authoritative, per-session turn terminal ──────
-  //
-  // `onStreamEnd` is tied to one adapter's flush pipeline and is therefore
-  // suppressible: it can be swallowed by a session transition, lost when the
-  // serve process dies mid-turn, or never emitted for a turn that errored before
-  // it streamed. All three left a tab showing a spinner that nobody would ever
-  // clear — the third symptom.
-  //
-  // The daemon now emits [TURN_END] whenever a turn settles, for every session,
-  // carrying the session id and a turnId taken from the server's own
-  // `durable.seq` (monotonic per session, so no client-side counter to skew).
-  // Keyed on (sessionId, turnId) this is idempotent, so it is safe for it to
-  // arrive alongside — or instead of — onStreamEnd.
-  const processedTurnEndKeys = new Set<string>();
-
-  const onTurnEnd = (payload: HostEventPayload | undefined, env?: HostEventEnvelope) => {
-    const sessionId = resolveSessionId(env?.sessionId ?? null, 'onTurnEnd');
-    if (sessionId === null) return;
-    const json = readJson<{ turnId?: string | number }>(payload?.terminal);
-    const tabId = env?.tabId ?? null;
-
-    let turnId: string | number | undefined;
-    if (json && typeof json === 'object') {
-      turnId = json.turnId;
-    }
-
-    const key = `${sessionId}#${turnId ?? 'none'}`;
-    if (processedTurnEndKeys.has(key)) return;
-    processedTurnEndKeys.add(key);
-    // Bounded: a long-lived window must not accumulate these forever.
-    if (processedTurnEndKeys.size > 256) {
-      processedTurnEndKeys.clear();
-    }
-
-    const tabStore = getTabStore();
-    // The host names the owning tab: routing by tab id is exact.
-    const targetTabId = typeof tabId === 'string' && tabId.length > 0 ? tabId : null;
-    const settleTurn = (t: any) => {
-      t.streamingActive = false;
-      t.loading = false;
-      t.isThinking = false;
-    };
-    const hasTabs = tabStore.size() > 0;
-    const ownerTabId = ownerTabFor(targetTabId, sessionId);
-    if (hasTabs && !ownerTabId) return;
-    if (ownerTabId && !tabStore.isActiveTab(ownerTabId)) {
-      tabStore.updateTab(ownerTabId, settleTurn);
-      return;
-    }
-
-    clearStallWatchdog();
-    setStreamingActive(false);
-    setLoading(false);
-    setLoadingStartTime(null);
-    setIsThinking(false);
-    // A turn that ended without its tool_result never gets one now.
-    finalizeUnresolvedToolUses();
-  };
-
+  // The one terminal path is `turn.ended` (onStreamEnd above), carrying the
+  // host turn id in its envelope. There is no second `turn.settled` terminal.
   // The semantic catalog is the routing table.
   registerHostEvents({
     'message.block.reset': onBlockReset,
@@ -790,6 +833,5 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     'thinking.delta': onThinkingDelta,
     'turn.heartbeat': onStreamingHeartbeat,
     'permission.denied': onPermissionDenied,
-    'turn.settled': onTurnEnd,
   });
 }

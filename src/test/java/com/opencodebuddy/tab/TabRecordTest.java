@@ -50,30 +50,45 @@ public class TabRecordTest {
     @Test
     public void firstTurnTerminalWinsAndRepeatsAreRejected() {
         TabRecord record = record();
+        long turnId = record.beginTurn();
 
-        assertTrue(record.markTurnEnded(TurnId.of(7)));
-        assertFalse(record.markTurnEnded(TurnId.of(7)));
-        assertTrue(record.isTurnSettled(TurnId.of(7)));
+        assertEquals(turnId, record.activeTurnId().longValue());
+        assertTrue(record.settleTurn(turnId));
+        assertFalse(record.settleTurn(turnId));
+        assertTrue(record.isTurnSettled(turnId));
+        assertNull(record.activeTurnId());
+    }
+
+    @Test
+    public void beginTurnDoesNotOverwriteAnActiveTurn() {
+        TabRecord record = record();
+        long first = record.beginTurn();
+
+        assertEquals(-1L, record.beginTurn());
+        assertEquals(first, record.activeTurnId().longValue());
     }
 
     @Test
     public void distinctTurnsEachSettleOnce() {
         TabRecord record = record();
 
-        assertTrue(record.markTurnEnded(TurnId.of(1)));
-        assertTrue(record.markTurnEnded(TurnId.of(2)));
-        assertFalse(record.markTurnEnded(TurnId.of(1)));
-        assertFalse(record.markTurnEnded(TurnId.of(2)));
+        long first = record.beginTurn();
+        assertTrue(record.settleTurn(first));
+        long second = record.beginTurn();
+        assertTrue(record.settleTurn(second));
+        assertFalse(record.settleTurn(first));
+        assertFalse(record.settleTurn(second));
         assertEquals(2, record.settledTurnCount());
     }
 
     @Test
-    public void missingTurnIdIsNeverBlocked() {
+    public void unknownOrStaleTurnTerminalIsRejected() {
         TabRecord record = record();
+        long active = record.beginTurn();
 
-        assertTrue(record.markTurnEnded(null));
-        assertTrue(record.markTurnEnded(null));
-        assertFalse(record.isTurnSettled(null));
+        assertFalse(record.settleTurn(0));
+        assertFalse(record.settleTurn(active + 99));
+        assertEquals(active, record.activeTurnId().longValue());
     }
 
     @Test
@@ -81,27 +96,34 @@ public class TabRecordTest {
         TabRecord record = record();
 
         for (long turn = 1; turn <= 256; turn++) {
-            assertTrue(record.markTurnEnded(TurnId.of(turn)));
+            long started = record.beginTurn();
+            assertEquals(turn, started);
+            assertTrue(record.settleTurn(started));
         }
         assertEquals(256, record.settledTurnCount());
 
         // The 257th id evicts the oldest entry; a very late duplicate of an
-        // evicted turn is forwarded again rather than growing the ledger.
-        assertTrue(record.markTurnEnded(TurnId.of(257)));
+        // evicted turn is refused against the active state rather than growing
+        // the ledger unbounded.
+        long latest = record.beginTurn();
+        assertEquals(257L, latest);
+        assertTrue(record.settleTurn(latest));
         assertEquals(256, record.settledTurnCount());
-        assertFalse(record.isTurnSettled(TurnId.of(1)));
-        assertTrue(record.isTurnSettled(TurnId.of(257)));
+        assertFalse(record.isTurnSettled(1L));
+        assertTrue(record.isTurnSettled(257L));
     }
 
     @Test
     public void closeReleasesTheLedgerWithTheTab() {
         TabRecord record = record();
-        record.markTurnEnded(TurnId.of(3));
+        long turnId = record.beginTurn();
+        assertTrue(record.settleTurn(turnId));
 
         record.close();
 
         assertTrue(record.isClosed());
         assertEquals(0, record.settledTurnCount());
+        assertNull(record.activeTurnId());
     }
 
     @Test

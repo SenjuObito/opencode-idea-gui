@@ -3,13 +3,14 @@ import type { SessionTabData } from '../components/ChatHeader/types';
 /**
  * Whether a tab has a turn that is still running.
  *
- * <p>`loading` covers the window between a request and the first stream event;
- * `streamingActive` covers the stream itself. They are two phases of one turn,
- * so every busy indicator (composer stop button, tab title, notice bar) must
- * use this derivation instead of picking one phase and guessing.</p>
+ * <p>The tab's explicit {@code activeTurnId} is the only authority: {@code 0}
+ * is the local optimistic pending sentinel and positive values are host turn
+ * ids. {@code loading} and {@code streamingActive} are auxiliary projections
+ * (history/restore loading and stream rendering) and must never make a turn
+ * appear busy or idle on their own.</p>
  */
 export function isTabTurnActive(
-  tab: Pick<SessionTabData, 'loading' | 'streamingActive'> | null | undefined,
+  tab: Pick<SessionTabData, 'activeTurnId'> | null | undefined,
 ): boolean {
-  return Boolean(tab?.loading || tab?.streamingActive);
+  return tab?.activeTurnId != null;
 }

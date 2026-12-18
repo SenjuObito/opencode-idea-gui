@@ -62,7 +62,6 @@ export function registerMessageCallbacks(
     addToast,
     setStatus,
     setLoading,
-    setLoadingStartTime,
     setIsThinking,
     setHistoryData,
     userPausedRef,
@@ -502,40 +501,11 @@ export function registerMessageCallbacks(
       }
     }
 
-    // No "ignore loading=false while streaming" guard here any more.
-    //
-    // It existed because the turn terminal was unreliable, so an early clear had
-    // to be blocked. The daemon now emits an explicit, per-session, idempotent
-    // [TURN_END], so a loading=false that arrives here is authoritative: it is
-    // this session's own writer saying the turn is over. Deferring it to an
-    // onStreamEnd that may never arrive is what left tabs spinning forever.
-    //
-    // Notify backend about loading state change for tab indicator
+    // `session.loading` is the history/recovery loading projection only. It
+    // must not clear or create `activeTurnId`/`streamingActive` — the explicit
+    // turn terminal (`turn.ended`) is the sole authority for that lifecycle.
+    tabStore.updateActiveTab((t) => ({ ...t, loading: isLoading }));
     sendWindowCommand('tab.loading.changed', { loading: isLoading });
-
-    // Read the owning tab's current turn state instead of nesting setters
-    // inside a functional updater. The tab store applies writes synchronously,
-    // so the value read here is the one this event is transitioning away from.
-    const activeTab = tabStore.getActiveTab();
-    const wasLoading = activeTab?.loading ?? false;
-    const turnStartedAt = activeTab?.turnStartedAt ?? null;
-
-    if (isLoading) {
-      if (!wasLoading) {
-        setLoadingStartTime(Date.now());
-      }
-    } else if (turnStartedAt != null) {
-      // Stamp durationMs on the last assistant message when loading ends.
-      // Skip if onStreamEnd already stamped it (avoids double-write race).
-      const durationMs = Date.now() - turnStartedAt;
-      getTabStore().mutateActiveTranscript((transcript) => {
-        transcript.patchLastAssistant((message) => (
-          typeof message.durationMs === 'number' ? message : { ...message, durationMs }
-        ));
-      });
-      setLoadingStartTime(null);
-    }
-
     setLoading(isLoading);
   };
 
@@ -617,6 +587,9 @@ export function registerMessageCallbacks(
       tabStore.updateTab(ownerTabId, (t) => {
         t.loading = false;
         t.streamingActive = false;
+        t.isThinking = false;
+        t.turnStartedAt = null;
+        t.activeTurnId = null;
         // 转录已清空：更早的页属于上一个会话，按钮不能再指向它。
         t.historyWindow = null;
       });
@@ -659,7 +632,21 @@ export function registerMessageCallbacks(
     if (activeTabId) {
       tabStore.updateTab(activeTabId, (t) => {
         t.historyWindow = null;
+        t.activeTurnId = null;
+        t.streamingActive = false;
+        t.loading = false;
+        t.isThinking = false;
+        t.turnStartedAt = null;
       });
+    } else {
+      tabStore.updateActiveTab((t: any) => ({
+        ...t,
+        activeTurnId: null,
+        streamingActive: false,
+        loading: false,
+        isThinking: false,
+        turnStartedAt: null,
+      }));
     }
     getTabStore().clearActiveTabMessages();
   };
@@ -752,7 +739,6 @@ export function registerMessageCallbacks(
       tabStore.updateBackgroundTab(targetSessionId, (t) => ({
         ...t,
         loading: false,
-        streamingActive: false,
       }));
       // If the tab that owns this session is transitioning toward it, the
       // guard is released now that the history has arrived.
@@ -950,6 +936,7 @@ export function registerMessageCallbacks(
         messages: authoritativeMessages,
         live: liveDraft,
         isStreaming,
+        activeTurnId,
         status,
         loading,
         revertBoundaryId,
@@ -959,6 +946,9 @@ export function registerMessageCallbacks(
         return;
       }
 
+      const hydratedTurnId = typeof activeTurnId === 'number'
+        && Number.isSafeInteger(activeTurnId) && activeTurnId > 0
+        ? activeTurnId : null;
       const live = liveDraft && typeof liveDraft === 'object' ? liveDraft as ClaudeMessage : null;
 
       cardDebugLog('[onSessionHydrated] received for session:', targetSessionId, 'count:', authoritativeMessages.length);
@@ -979,6 +969,17 @@ export function registerMessageCallbacks(
 
         if (live) {
           window.__pendingLiveDraftJson = JSON.stringify(live);
+        }
+
+        if (hydratedTurnId != null || typeof isStreaming === 'boolean') {
+          tabStore.updateActiveTab((t: any) => ({
+            ...t,
+            activeTurnId: hydratedTurnId != null
+              ? hydratedTurnId
+              : (isStreaming === true
+                ? (typeof t.activeTurnId === 'number' && t.activeTurnId > 0 ? t.activeTurnId : 0)
+                : null),
+          }));
         }
 
         if (typeof isStreaming === 'boolean') {
@@ -1022,6 +1023,13 @@ export function registerMessageCallbacks(
         t.transcript.clear();
         t.transcript.applySnapshot(authoritativeMessages, 0, live);
         if (typeof isStreaming === 'boolean') t.streamingActive = isStreaming;
+        if (hydratedTurnId != null) {
+          t.activeTurnId = hydratedTurnId;
+        } else if (typeof isStreaming === 'boolean') {
+          t.activeTurnId = isStreaming
+            ? (typeof t.activeTurnId === 'number' && t.activeTurnId > 0 ? t.activeTurnId : 0)
+            : null;
+        }
         if (typeof loading === 'boolean') t.loading = loading;
         if (typeof status === 'string') t.status = status;
         if (typeof revertBoundaryId !== 'undefined') t.revertBoundaryId = revertBoundaryId;

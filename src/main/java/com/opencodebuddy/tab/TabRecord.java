@@ -24,14 +24,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * The editable draft likewise lives in the webview's {@code TabDraftStore};
  * the host only serializes sends through {@link PendingSend}.</p>
  */
-public final class TabRecord {
+public final class TabRecord implements TabTurnGate {
 
     /**
-     * A turn can settle through several paths (marker, stream end, interrupted
-     * send, daemon restart), so the last few terminal ids are remembered to make
-     * the second and later arrivals a no-op. Bounded so a long-lived tab cannot
-     * grow without limit; an evicted id only means a very late duplicate would
-     * be forwarded again, which the webview also ignores.
+     * A turn settles once per host turn id. The last few settled ids are
+     * remembered so duplicate terminal signals are rejected instead of
+     * clearing a newer turn; the ledger is bounded per tab.
      */
     private static final int MAX_SETTLED_TURNS = 256;
 
@@ -46,8 +44,11 @@ public final class TabRecord {
     private final TabSessionActor actor;
     private final AtomicLong epoch = new AtomicLong(0);
     private final AtomicLong revision = new AtomicLong();
+    private final AtomicLong turnSequence = new AtomicLong(0);
     private final Map<Long, Boolean> settledTurns = new LinkedHashMap<>();
     private final Deque<Long> settledTurnOrder = new ArrayDeque<>();
+    /** Host-allocated identity of the turn currently running in this tab. */
+    private volatile Long activeTurnId;
 
     private volatile TabState state = TabState.NEW;
     private volatile SessionId sessionId;
@@ -256,21 +257,40 @@ public final class TabRecord {
     }
 
     /**
-     * Record a turn terminal for this tab.
+     * Start a turn and return its host-allocated identity.
      *
-     * <p>Terminal signals are not guaranteed to be unique: the daemon marker,
-     * the stream-end path and an interrupted close can all report the same turn.
-     * The first report wins; every later report for the same {@code turnId} is
-     * rejected so the UI cannot clear a newer turn's spinner with an older
-     * terminal.</p>
-     *
-     * @return {@code true} when this is the first report of the turn
+     * <p>The host begins the lifecycle when it accepts the send, not when a
+     * marker happens to arrive from the daemon. That makes the identity stable
+     * for the whole turn (including errors before the first stream event) and
+     * keeps the tab's {@link TabState} truthful from the start.</p>
      */
-    public synchronized boolean markTurnEnded(TurnId turnId) {
-        if (turnId == null) {
-            return true;
+    @Override
+    public synchronized long beginTurn() {
+        if (state == TabState.CLOSED || activeTurnId != null) {
+            return -1L;
         }
-        Long key = turnId.value();
+        long id = turnSequence.incrementAndGet();
+        activeTurnId = id;
+        setState(TabState.STREAMING);
+        markTurnStarted();
+        return id;
+    }
+
+    /**
+     * Settle the running turn identified by its host turn id.
+     *
+     * <p>This is the single transition for every terminal path (daemon turn
+     * end, error, interrupt, daemon restart). Only the turn that is actually
+     * running can be settled, and only once; a stale or duplicate signal is
+     * refused before any state changes.</p>
+     */
+    @Override
+    public synchronized boolean settleTurn(long turnId) {
+        Long active = activeTurnId;
+        if (turnId <= 0 || active == null || active != turnId) {
+            return false;
+        }
+        Long key = turnId;
         if (settledTurns.containsKey(key)) {
             return false;
         }
@@ -279,11 +299,25 @@ public final class TabRecord {
         while (settledTurnOrder.size() > MAX_SETTLED_TURNS) {
             settledTurns.remove(settledTurnOrder.removeFirst());
         }
+        activeTurnId = null;
+        if (state == TabState.STREAMING) {
+            setState(TabState.BOUND);
+        }
         return true;
     }
 
-    public synchronized boolean isTurnSettled(TurnId turnId) {
-        return turnId != null && settledTurns.containsKey(turnId.value());
+    @Override
+    public Long activeTurnId() {
+        return activeTurnId;
+    }
+
+    public boolean hasActiveTurn() {
+        return activeTurnId != null;
+    }
+
+    /** Whether {@code turnId} has already settled on this tab. */
+    public synchronized boolean isTurnSettled(long turnId) {
+        return settledTurns.containsKey(turnId);
     }
 
     synchronized int settledTurnCount() {
@@ -401,6 +435,7 @@ public final class TabRecord {
     public synchronized void close() {
         setState(TabState.CLOSED);
         clearSessionResources();
+        activeTurnId = null;
         settledTurns.clear();
         settledTurnOrder.clear();
         // The outbox dies with the tab: a closed tab must never send.

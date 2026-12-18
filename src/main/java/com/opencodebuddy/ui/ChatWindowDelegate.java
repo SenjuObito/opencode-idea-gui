@@ -111,6 +111,11 @@ public class ChatWindowDelegate {
         /** The tab that owns a canonical session id (null when unknown). */
         String findTabIdForSession(String sessionId);
 
+        /** The host turn currently running on the session's tab, or null. */
+        default Long activeTurnIdForSession(String sessionId) {
+            return null;
+        }
+
         /** Send one tab's transcript ledger as a full document (reload replay). */
         default void republishTranscript(String tabId) {
         }
@@ -759,7 +764,7 @@ public class ChatWindowDelegate {
             host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loading")
                     .session(sessionId)
                     .tab(tabId)
-                    .field("loading", session.isLoading())
+                    .field("loading", session.isLoading() && !session.isBusy())
                     .build());
             host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("thinking.status")
                     .session(sessionId)
@@ -781,14 +786,20 @@ public class ChatWindowDelegate {
             // isStreamingRef is reset to false, causing all onContentDelta callbacks to be
             // silently dropped.  Re-sending onStreamStart ensures the frontend accepts
             // subsequent streaming deltas and the stall watchdog is properly initialized.
-            boolean streamActive = host.getStreamCoalescer().isStreamActive();
+            boolean streamActive = host.getStreamCoalescer().isStreamActive()
+                    || host.activeTurnIdForSession(sessionId) != null;
             if (streamActive) {
                 LOG.debug("Replaying streaming state to frontend (session was actively streaming during reload)");
-                host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("turn.started")
-                        .session(sessionId)
-                        .tab(tabId)
-                        .field("mode", "replay")
-                        .build());
+                com.opencodebuddy.tab.TabEvent.Builder started =
+                        com.opencodebuddy.tab.TabEvent.of("turn.started")
+                                .session(sessionId)
+                                .tab(tabId)
+                                .field("mode", "replay");
+                Long activeTurnId = host.activeTurnIdForSession(sessionId);
+                if (activeTurnId != null) {
+                    started.turn(activeTurnId);
+                }
+                host.publishTabEvent(started.build());
             }
 
             LOG.info("Replayed current session state to frontend: sessionId="

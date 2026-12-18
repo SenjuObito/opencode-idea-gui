@@ -458,3 +458,47 @@ describe('first frame of a new tab — tab-addressed before the session exists',
   });
 });
 
+
+describe('session.loading — history projection only', () => {
+  beforeEach(() => {
+    resetTabStore();
+    endTransition('tab-fg');
+  });
+
+  afterEach(() => {
+    resetTabStore();
+    endTransition('tab-fg');
+  });
+
+  it('does not alter the explicit active turn when loading clears', () => {
+    const h = createHarness('ses_fg');
+    seedTabStore([{ id: 'tab-fg', sessionId: 'ses_fg' }], 'tab-fg');
+    getTabStore().updateTab('tab-fg', (tab) => ({
+      ...tab,
+      activeTurnId: 5,
+      streamingActive: true,
+      loading: true,
+    }));
+
+    hostEventHandler('session.loading')!(...sessionEvent('ses_fg', { loading: false }, 'tab-fg'));
+
+    const tab = storedTab('tab-fg');
+    expect(tab.loading).toBe(false);
+    expect(tab.activeTurnId).toBe(5);
+    expect(tab.streamingActive).toBe(true);
+    expect(h.options.setLoading).toHaveBeenCalledWith(false);
+  });
+
+  it('does not create a turn when history loading starts', () => {
+    const h = createHarness('ses_fg');
+    seedTabStore([{ id: 'tab-fg', sessionId: 'ses_fg' }], 'tab-fg');
+
+    hostEventHandler('session.loading')!(...sessionEvent('ses_fg', { loading: true }, 'tab-fg'));
+
+    const tab = storedTab('tab-fg');
+    expect(tab.loading).toBe(true);
+    expect(tab.activeTurnId ?? null).toBeNull();
+    expect(tab.streamingActive ?? false).toBe(false);
+    expect(h.options.setLoading).toHaveBeenCalledWith(true);
+  });
+});

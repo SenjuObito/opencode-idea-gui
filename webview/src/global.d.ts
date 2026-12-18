@@ -817,17 +817,6 @@ interface Window {
   /** @param arg2 the tab that owns the session (empty when the host cannot say) */
   onStreamEnd?: (payload: HostEventPayload, env?: HostEventEnvelope) => void;
   /**
-   * Daemon's authoritative per-session turn terminal.
-   *
-   * Carries the session id plus a JSON payload with `{ turnId, reason }`.
-   * Idempotent on `(sessionId, turnId)`: the daemon emits it once per settled
-   * turn regardless of whether the turn was streamed, errored, aborted or the
-   * serve process exited — the cases where `onStreamEnd` never arrived and a tab
-   * kept spinning.
-   */
-  onTurnEnd?: (payload: HostEventPayload, env?: HostEventEnvelope) => void;
-
-  /**
    * Streaming heartbeat callback
    */
   onStreamingHeartbeat?: (payload?: HostEventPayload, env?: HostEventEnvelope) => void;

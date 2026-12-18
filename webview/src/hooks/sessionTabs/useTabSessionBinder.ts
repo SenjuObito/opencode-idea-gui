@@ -215,6 +215,7 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
           title?: string;
           streaming?: boolean;
           loading?: boolean;
+          activeTurnId?: number | null;
           epoch?: number;
           autoOpenFileEnabled?: boolean;
         }>;
@@ -252,13 +253,18 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
         const loading = typeof entry.loading === 'boolean'
           ? entry.loading
           : (previous?.loading ?? false);
+        const activeTurnId = typeof entry.activeTurnId === 'number'
+          && Number.isSafeInteger(entry.activeTurnId)
+          && entry.activeTurnId > 0
+          ? entry.activeTurnId
+          : null;
         // The host tab record owns the switch; the resync payload carries it
         // so a reload does not fall back to the global default.
         const autoOpenFileEnabled = typeof entry.autoOpenFileEnabled === 'boolean'
           ? entry.autoOpenFileEnabled
           : (previous?.autoOpenFileEnabled ?? (defaultAutoOpenFileEnabled ?? false));
         if (previous) {
-          return { ...previous, sessionId, title, streamingActive, loading, autoOpenFileEnabled };
+          return { ...previous, sessionId, title, streamingActive, loading, activeTurnId, autoOpenFileEnabled };
         }
         return {
           id: entry.tabId!,
@@ -268,6 +274,7 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
           isShared: false,
           loading,
           streamingActive,
+          activeTurnId,
           permissionMode: 'default',
           reasoningEffort: 'default',
           filteredFileChanges: [],
@@ -551,6 +558,9 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
                 filteredFileChanges: [],
                 contextInfo: null,
                 scrollState: undefined,
+                activeTurnId: null,
+                streamingActive: false,
+                loading: false,
               }
             : t
         );
@@ -574,6 +584,7 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
           isShared: false,
           loading: false,
           streamingActive: false,
+          activeTurnId: null,
           pendingPermissions: [],
           pendingQuestions: [],
           autoOpenFileEnabled: defaultAutoOpenFileEnabled ?? false,

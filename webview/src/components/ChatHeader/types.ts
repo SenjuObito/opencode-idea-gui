@@ -52,6 +52,15 @@ export interface SessionTabData {
   historyLoading?: boolean;
   loading?: boolean;
   streamingActive?: boolean;
+  /**
+   * Explicit host turn runtime for this tab.
+   *
+   * <p>{@code null}/undefined means no turn is running; {@code 0} is the local
+   * optimistic pending sentinel used while a send is on its way to the host;
+   * a positive number is the host-allocated turn id published on
+   * {@code turn.started}/{@code turn.ended}.</p>
+   */
+  activeTurnId?: number | null;
   isThinking?: boolean;
   status?: string;
   revertBoundaryId?: string | null;

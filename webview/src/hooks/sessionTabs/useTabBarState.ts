@@ -62,6 +62,7 @@ export function useTabBarState(options: UseTabBarStateOptions) {
           title: t('common.newSession', { defaultValue: '新会话' }),
           isShared: false,
           autoOpenFileEnabled: defaultAutoOpenFileEnabled ?? false,
+          activeTurnId: null,
           permissionMode: permissionMode || 'default',
           selectedModel: selectedModel,
           reasoningEffort: reasoningEffort || 'default',

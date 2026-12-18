@@ -18,7 +18,8 @@ public record TabSnapshot(
         boolean streaming,
         boolean loading,
         long epoch,
-        boolean autoOpenFileEnabled
+        boolean autoOpenFileEnabled,
+        Long activeTurnId
 ) {
 
     public JsonObject toJson() {
@@ -34,6 +35,9 @@ public record TabSnapshot(
         json.addProperty("loading", loading);
         json.addProperty("epoch", epoch);
         json.addProperty("autoOpenFileEnabled", autoOpenFileEnabled);
+        if (activeTurnId != null) {
+            json.addProperty("activeTurnId", activeTurnId);
+        }
         return json;
     }
 }

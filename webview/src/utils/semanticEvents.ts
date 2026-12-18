@@ -27,7 +27,6 @@ export const SEMANTIC_HANDLERS: Record<string, string> = {
   // ── turn & message ─────────────────────────────────────────────────
   'turn.started': 'onStreamStart',
   'turn.ended': 'onStreamEnd',
-  'turn.settled': 'onTurnEnd',
   'turn.retry': 'updateRetryStatus',
   'turn.error': 'onTerminalError',
   'turn.heartbeat': 'onStreamingHeartbeat',

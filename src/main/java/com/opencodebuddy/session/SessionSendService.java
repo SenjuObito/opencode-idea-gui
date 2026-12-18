@@ -104,6 +104,19 @@ public class SessionSendService {
         state.setError(null);
         state.setBusy(true);
         state.setLoading(true);
+        // The host accepts the send here: allocate the tab's turn identity and
+        // publish turn.started before the daemon answer begins. The turn
+        // lifecycle is owned by the tab, not by whichever stream marker the
+        // daemon happens to emit first. The handler retires the previous
+        // engine turn first so its late terminal cannot settle this one.
+        OpenCodeMessageHandler turnHandler = streamRouter.getMessageCallback();
+        if (turnHandler != null) {
+            turnHandler.beginHostTurn();
+        }
+        SessionCallbackAdapter turnAdapter = streamRouter.getAdapter();
+        if (turnAdapter != null) {
+            turnAdapter.startTurn();
+        }
         OpencodeNotifier.setWaiting(project);
         callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
     }

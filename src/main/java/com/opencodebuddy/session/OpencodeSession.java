@@ -892,12 +892,42 @@ public class OpencodeSession {
                 return syncUserMessageUuidsAfterSend();
             });
         }).exceptionally(ex -> {
-            state.setError(ex.getMessage());
+            failHostTurn(ex);
+            return null;
+        });
+    }
+
+    /**
+     * Settle the active host turn on this session through its owner.
+     *
+     * <p>Every terminal route (daemon marker, interrupt, permission denial,
+     * send failure, daemon death) converges here; the tab's
+     * {@link com.opencodebuddy.tab.TabTurnGate} makes it first-wins.</p>
+     *
+     * @return {@code true} when this call transitioned the turn
+     */
+    public boolean settleHostTurn(String reason) {
+        OpenCodeMessageHandler handler = streamRouter.getMessageCallback();
+        if (handler != null && handler.settleHostTurn(reason)) {
+            return true;
+        }
+        SessionCallbackAdapter adapter = streamRouter.getAdapter();
+        if (adapter != null && adapter.finishActiveTurn(reason)) {
             state.setBusy(false);
             state.setLoading(false);
             callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
-            return null;
-        });
+            return true;
+        }
+        return false;
+    }
+
+    private void failHostTurn(Throwable ex) {
+        state.setError(ex != null ? ex.getMessage() : null);
+        if (!settleHostTurn("error")) {
+            state.setBusy(false);
+            state.setLoading(false);
+            callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+        }
     }
 
     /**
@@ -928,10 +958,7 @@ public class OpencodeSession {
         return launchClaude().thenCompose(chId ->
                 sendService.sendShellToOpenCode(chId, normalizedCommand)
         ).thenCompose(v -> syncUserMessageUuidsAfterSend()).exceptionally(ex -> {
-            state.setError(ex.getMessage());
-            state.setBusy(false);
-            state.setLoading(false);
-            callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+            failHostTurn(ex);
             return null;
         });
     }
@@ -978,6 +1005,12 @@ public class OpencodeSession {
         String provider = state.getProvider();
         String channelId = state.getChannelId();
         if (channelId == null) {
+            state.setError(null);
+            if (!settleHostTurn("aborted")) {
+                state.setBusy(false);
+                state.setLoading(false);
+                callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+            }
             return CompletableFuture.completedFuture(null);
         }
 
@@ -995,21 +1028,19 @@ public class OpencodeSession {
                     return;
                 }
                 state.setError(null);  // Clear previous error state
-                state.setBusy(false);
-                state.setLoading(false);  // Also reset loading state
-
-                // Note: We intentionally don't call notifyStreamEnd() here because:
-                // 1. The frontend's interruptSession() already cleans up streaming state directly
-                // 2. Calling notifyStreamEnd() would trigger flushStreamMessageUpdates(),
-                //    which might restore previous messages via lastMessagesSnapshot, interfering with clearMessages
-                // 3. State reset is notified via callbackFacade.notifyStateChange()
-
-                callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+                if (!settleHostTurn("aborted")) {
+                    state.setBusy(false);
+                    state.setLoading(false);
+                    callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+                }
             } catch (Exception e) {
                 if (isCurrentChannel(provider, channelId)) {
                     state.setError(e.getMessage());
-                    state.setLoading(false);  // Also reset loading on error
-                    callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+                    if (!settleHostTurn("error")) {
+                        state.setBusy(false);
+                        state.setLoading(false);
+                        callbackFacade.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+                    }
                 }
                 throw new CompletionException(e);
             }

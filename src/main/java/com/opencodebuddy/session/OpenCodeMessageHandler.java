@@ -13,6 +13,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.diagnostic.Logger;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -68,6 +70,19 @@ public class OpenCodeMessageHandler implements MessageCallback {
     /** Engine turn identity this handler is currently settling. */
     private String activeTurnID;
 
+    /**
+     * Whether the current host turn already reached its terminal. A turn
+     * settles once: [TURN_END], error fallback and completion fallback all
+     * converge here instead of each emitting a separate terminal.
+     */
+    private boolean turnSettled = false;
+    /** First positive durable-seq turn id observed during the current stream. */
+    private volatile long currentTurnEngineId = -1L;
+    /** Daemon turn ids already settled (or retired by a host settlement). */
+    private static final int MAX_SETTLED_ENGINE_TURNS = 256;
+    private final Set<Long> settledEngineTurnIds = new LinkedHashSet<>();
+    private final Deque<Long> settledEngineTurnOrder = new ArrayDeque<>();
+
     /** Engine-provided turn id of the newest delivered line. */
     private volatile long engineTurnId = -1L;
     /** Engine-provided sequence of the newest delivered line, for observation. */
@@ -107,7 +122,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
     }
 
     @Override
-    public void onMessage(String type, String content) {
+    public synchronized void onMessage(String type, String content) {
         LOG.debug("OpenCodeMessageHandler.onMessage: type=" + type
                 + ", content length=" + (content != null ? content.length() : 0));
 
@@ -163,8 +178,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
     }
 
     @Override
-    public void onError(String error) {
-        boolean wasStreaming = isStreaming;
+    public synchronized void onError(String error) {
         if (state.isTurnAborted() || isAbortSignal(error)) {
             // Stop was pressed. The daemon reports it as a failed request
             // ("User interrupted") and v2 also emits a step failure
@@ -173,22 +187,26 @@ public class OpenCodeMessageHandler implements MessageCallback {
             finishAbortedTurn();
             return;
         }
+        if (!acceptHostTerminal(null)) {
+            LOG.debug("[OpenCode] ignoring duplicate/old error terminal: " + error);
+            return;
+        }
         isStreaming = false;
-        streamEndedThisTurn = false;
+        streamEndedThisTurn = true;
         state.setError(error);
         state.setBusy(false);
         state.setLoading(false);
+        state.updateLastModifiedTime();
 
         LOG.info("[OpenCode] message handler onError: " + error);
         state.replaceLastErrorMessage(error);
         state.clearLiveAssistant();
+        resetStreamingAccumulator();
 
-        // Always signal stream-end on error to guarantee streamCoalescer and frontend
-        // isStreamingRef are cleared, allowing showLoading(false) to take effect immediately.
         callbackHandler.notifyStreamEnd();
         callbackHandler.notifyMessageUpdate(state.getMessages());
-        resetStreamingAccumulator();
         callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+        completeAcceptedTerminal(null, TranscriptRecord.Status.ERROR, syntheticTerminalJson("error"));
     }
 
     /**
@@ -198,17 +216,168 @@ public class OpenCodeMessageHandler implements MessageCallback {
      * <p>Kept separate from {@link #onComplete} because the abort can surface
      * through either entry point and both must leave the same state.</p>
      */
-    private void finishAbortedTurn() {
+    private synchronized void finishAbortedTurn() {
+        if (!acceptHostTerminal(null)) {
+            return;
+        }
         isStreaming = false;
-        streamEndedThisTurn = false;
+        streamEndedThisTurn = true;
         state.setBusy(false);
         state.setLoading(false);
         state.setError(null);
+        state.updateLastModifiedTime();
         state.clearLiveAssistant();
         resetStreamingAccumulator();
         callbackHandler.notifyStreamEnd();
         callbackHandler.notifyMessageUpdate(state.getMessages());
         callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+        completeAcceptedTerminal(null, TranscriptRecord.Status.ABORTED, syntheticTerminalJson("aborted"));
+    }
+
+    /**
+     * Begin the host-owned turn on this session when a send is accepted.
+     *
+     * <p>The handler owns the engine-side terminal gate for that turn. Starting
+     * a new turn retires any previous engine id so a late terminal from it is
+     * rejected instead of settling the new turn.</p>
+     */
+    public synchronized void beginHostTurn() {
+        if (!turnSettled) {
+            rememberSettledEngineTurn(currentTurnEngineId);
+            rememberSettledEngineTurn(engineTurnId);
+        }
+        isStreaming = false;
+        streamEndedThisTurn = false;
+        activeTurnID = null;
+        currentTurnEngineId = -1L;
+        engineTurnId = -1L;
+        turnSettled = false;
+        resetStreamingAccumulator();
+        state.clearTurnAborted();
+    }
+
+    /**
+     * Host-initiated terminal (interrupt, permission denial, send failure,
+     * daemon restart). It converges through the same single settlement gate as
+     * the daemon markers, so only the first terminal can clear the turn.
+     */
+    public synchronized boolean settleHostTurn(String reason) {
+        if (!acceptHostTerminal(null)) {
+            return false;
+        }
+        String normalizedReason = reason != null && !reason.isBlank() ? reason : "aborted";
+        if (isAbortReason(normalizedReason)) {
+            state.markTurnAborted();
+        }
+        isStreaming = false;
+        streamEndedThisTurn = true;
+        state.setBusy(false);
+        state.setLoading(false);
+        state.updateLastModifiedTime();
+        state.clearLiveAssistant();
+        resetStreamingAccumulator();
+        callbackHandler.notifyStreamEnd();
+        callbackHandler.notifyMessageUpdate(state.getMessages());
+        callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+        completeAcceptedTerminal(
+                null,
+                settleStatusForReason(normalizedReason, state.getError()),
+                syntheticTerminalJson(normalizedReason));
+        return true;
+    }
+
+    private static boolean isAbortReason(String reason) {
+        if (reason == null) {
+            return false;
+        }
+        String value = reason.trim().toLowerCase(java.util.Locale.ROOT);
+        return "aborted".equals(value)
+                || "abort".equals(value)
+                || "interrupted".equals(value)
+                || "cancelled".equals(value)
+                || "canceled".equals(value)
+                || "permission_denied".equals(value);
+    }
+
+    private static TranscriptRecord.Status settleStatusForReason(String reason, String error) {
+        if (reason == null) {
+            return error != null ? TranscriptRecord.Status.ERROR : TranscriptRecord.Status.COMPLETE;
+        }
+        String value = reason.trim().toLowerCase(java.util.Locale.ROOT);
+        if (isAbortReason(value) || "daemon_restart".equals(value) || "timeout".equals(value)) {
+            return TranscriptRecord.Status.ABORTED;
+        }
+        if ("error".equals(value) || "failed".equals(value)) {
+            return TranscriptRecord.Status.ERROR;
+        }
+        return TranscriptRecord.Status.COMPLETE;
+    }
+
+    private static String syntheticTerminalJson(String reason) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("reason", reason);
+        return payload.toString();
+    }
+
+    /**
+     * First-wins gate for the session turn terminal.
+     *
+     * <p>An already-settled turn is rejected, and when the terminal names an
+     * engine turn id, that id must not already be settled nor disagree with the
+     * turn currently running. This keeps a late terminal from an older turn
+     * from clearing a newer turn on the same session.</p>
+     */
+    private boolean acceptHostTerminal(Long daemonEngineTurnId) {
+        if (turnSettled) {
+            return false;
+        }
+        if (daemonEngineTurnId != null && daemonEngineTurnId > 0) {
+            if (settledEngineTurnIds.contains(daemonEngineTurnId)) {
+                return false;
+            }
+            if (currentTurnEngineId > 0 && currentTurnEngineId != daemonEngineTurnId) {
+                return false;
+            }
+            currentTurnEngineId = daemonEngineTurnId;
+        }
+        turnSettled = true;
+        rememberSettledEngineTurn(daemonEngineTurnId == null ? -1L : daemonEngineTurnId);
+        rememberSettledEngineTurn(engineTurnId);
+        rememberSettledEngineTurn(currentTurnEngineId);
+        return true;
+    }
+
+    private void rememberSettledEngineTurn(long engineTurnId) {
+        if (engineTurnId <= 0 || settledEngineTurnIds.contains(engineTurnId)) {
+            return;
+        }
+        settledEngineTurnIds.add(engineTurnId);
+        settledEngineTurnOrder.addLast(engineTurnId);
+        while (settledEngineTurnOrder.size() > MAX_SETTLED_ENGINE_TURNS) {
+            settledEngineTurnIds.remove(settledEngineTurnOrder.removeFirst());
+        }
+    }
+
+    /**
+     * Settle the ledger and hand the one terminal to the tab adapter.
+     *
+     * <p>The adapter flushes the final transcript stage synchronously before
+     * publishing {@code turn.ended}; this method only records the host fact
+     * and asks for the terminal.</p>
+     */
+    private void completeAcceptedTerminal(
+            String ledgerTurnFallback,
+            TranscriptRecord.Status status,
+            String adapterTerminalJson) {
+        if (transcriptLog != null) {
+            String ledgerTurnID = activeTurnID != null && !activeTurnID.isBlank()
+                    ? activeTurnID : ledgerTurnFallback;
+            transcriptLog.settleTurn(ledgerTurnID, status, System.currentTimeMillis());
+            notifyTranscriptFact();
+        }
+        activeTurnID = null;
+        callbackHandler.notifyTurnEnd(adapterTerminalJson);
+        reportTranscriptDiff();
     }
 
     /**
@@ -270,25 +439,35 @@ public class OpenCodeMessageHandler implements MessageCallback {
     }
 
     @Override
-    public void onComplete(SDKResult result) {
+    public synchronized void onComplete(SDKResult result) {
+        if (!acceptHostTerminal(null)) {
+            return;
+        }
         boolean streamEndedBeforeComplete = streamEndedThisTurn;
         boolean wasStreaming = isStreaming;
 
         isStreaming = false;
-        streamEndedThisTurn = false;
+        streamEndedThisTurn = true;
         state.setBusy(false);
         state.setLoading(false);
         state.updateLastModifiedTime();
 
         if (wasStreaming && !streamEndedBeforeComplete) {
             LOG.warn("OpenCode onComplete called without prior stream_end; forcing stream cleanup");
-            state.clearLiveAssistant();
             callbackHandler.notifyMessageUpdate(state.getMessages());
             callbackHandler.notifyStreamEnd();
         }
-
+        state.clearLiveAssistant();
         resetStreamingAccumulator();
         callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+
+        String reason = state.isTurnAborted()
+                ? "aborted"
+                : state.getError() != null ? "error" : "completed";
+        completeAcceptedTerminal(
+                null,
+                settleStatusForReason(reason, state.getError()),
+                syntheticTerminalJson(reason));
     }
 
     // ===== Record-level facts (transcript ledger) =====
@@ -301,9 +480,14 @@ public class OpenCodeMessageHandler implements MessageCallback {
      * counter during the shadow phase would be exactly the kind of guess this
      * contract removes.</p>
      */
-    public void setStreamIdentity(Long turnId, Long seq) {
+    public synchronized void setStreamIdentity(Long turnId, Long seq) {
         if (turnId != null && turnId > 0) {
             engineTurnId = turnId;
+            if (!turnSettled
+                    && currentTurnEngineId <= 0
+                    && !settledEngineTurnIds.contains(turnId)) {
+                currentTurnEngineId = turnId;
+            }
         }
         if (seq == null || seq < 0) {
             return;
@@ -836,7 +1020,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
      * timeout, and a turn that ended while its tab was in the background could
      * not be cleared at all.</p>
      */
-    private void handleTurnEnd(String jsonContent) {
+    private synchronized void handleTurnEnd(String jsonContent) {
         if (jsonContent == null || jsonContent.isBlank()) {
             return;
         }
@@ -845,8 +1029,12 @@ public class OpenCodeMessageHandler implements MessageCallback {
             String sessionId = stringOrNull(payload, "sessionId");
             String reason = stringOrNull(payload, "reason");
             String payloadTurnID = stringOrNull(payload, "turnID");
-            if (payloadTurnID == null && payload.has("turnId") && !payload.get("turnId").isJsonNull()) {
-                payloadTurnID = payload.get("turnId").getAsString();
+            Long daemonEngineTurnId = null;
+            if (payload.has("turnId") && !payload.get("turnId").isJsonNull()) {
+                if (payloadTurnID == null) {
+                    payloadTurnID = payload.get("turnId").getAsString();
+                }
+                daemonEngineTurnId = parsePositiveLong(payload.get("turnId"));
             }
             String ownSessionId = state.getSessionId();
             // This handler already belongs to one session (it is fed by that
@@ -856,10 +1044,14 @@ public class OpenCodeMessageHandler implements MessageCallback {
                 LOG.debug("[OpenCode] Ignoring turn_end for another session: " + sessionId);
                 return;
             }
+            if (!acceptHostTerminal(daemonEngineTurnId)) {
+                LOG.debug("[OpenCode] Ignoring duplicate/old turn_end: session=" + sessionId
+                        + " turnId=" + daemonEngineTurnId + " reason=" + reason);
+                return;
+            }
             LOG.info("[OpenCode] turn ended: session=" + (sessionId != null ? sessionId : "(own)")
                     + " reason=" + (reason != null ? reason : "unknown")
-                    + " turnId=" + (payload.has("turnId") && !payload.get("turnId").isJsonNull()
-                            ? payload.get("turnId").getAsString() : "-"));
+                    + " turnId=" + (daemonEngineTurnId != null ? daemonEngineTurnId : "-"));
 
             // A terminal named `aborted` can also come from an abort issued
             // elsewhere (another client, a server-side cancel). Record it so
@@ -876,25 +1068,25 @@ public class OpenCodeMessageHandler implements MessageCallback {
             state.clearLiveAssistant();
             resetStreamingAccumulator();
 
-            if (transcriptLog != null) {
-                TranscriptRecord.Status settleStatus = "aborted".equalsIgnoreCase(reason)
-                        ? TranscriptRecord.Status.ABORTED
-                        : "error".equalsIgnoreCase(reason)
-                                ? TranscriptRecord.Status.ERROR
-                                : TranscriptRecord.Status.COMPLETE;
-                transcriptLog.settleTurn(
-                        activeTurnID != null && !activeTurnID.isBlank() ? activeTurnID : payloadTurnID,
-                        settleStatus,
-                        System.currentTimeMillis());
-                notifyTranscriptFact();
-            }
-            activeTurnID = null;
-
-            callbackHandler.notifyTurnEnd(jsonContent);
-            reportTranscriptDiff();
+            TranscriptRecord.Status settleStatus = settleStatusForReason(reason, state.getError());
             callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+            completeAcceptedTerminal(payloadTurnID, settleStatus, jsonContent);
         } catch (Exception e) {
             LOG.warn("[OpenCode] Failed to parse turn_end payload: " + jsonContent, e);
+        }
+    }
+
+    private static Long parsePositiveLong(com.google.gson.JsonElement element) {
+        if (element == null || element.isJsonNull()) {
+            return null;
+        }
+        try {
+            long value = element.isJsonPrimitive()
+                    ? Long.parseLong(element.getAsString().trim())
+                    : -1L;
+            return value > 0 ? value : null;
+        } catch (NumberFormatException ignored) {
+            return null;
         }
     }
 
@@ -1238,7 +1430,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
      * message instead of being dropped (which is what routing it through the
      * compaction-result channel effectively did).</p>
      */
-    private void handleTurnError(String jsonContent) {
+    private synchronized void handleTurnError(String jsonContent) {
         if (jsonContent == null || jsonContent.isBlank()) {
             return;
         }
@@ -1260,16 +1452,25 @@ public class OpenCodeMessageHandler implements MessageCallback {
             finishAbortedTurn();
             return;
         }
+        if (!acceptHostTerminal(null)) {
+            LOG.debug("[OpenCode] ignoring duplicate/old turn_error: " + message);
+            return;
+        }
 
         LOG.info("[OpenCode] turn error (late): " + message);
+        isStreaming = false;
+        streamEndedThisTurn = true;
         state.setError(message);
         state.setBusy(false);
         state.setLoading(false);
+        state.updateLastModifiedTime();
         state.replaceLastErrorMessage(message);
         state.clearLiveAssistant();
+        resetStreamingAccumulator();
         callbackHandler.notifyStreamEnd();
         callbackHandler.notifyMessageUpdate(state.getMessages());
         callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+        completeAcceptedTerminal(null, TranscriptRecord.Status.ERROR, syntheticTerminalJson("error"));
     }
 
     // ===== Streaming =====
@@ -1444,7 +1645,16 @@ public class OpenCodeMessageHandler implements MessageCallback {
         thinkingSegmentActive = false;
     }
 
-    private void handleStreamStart() {
+    private synchronized void handleStreamStart() {
+        if (turnSettled) {
+            // A stream marker for a new turn without a host begin (direct
+            // marker harnesses): retire the old turn so its late terminal
+            // cannot settle this one.
+            rememberSettledEngineTurn(currentTurnEngineId);
+            rememberSettledEngineTurn(engineTurnId);
+            turnSettled = false;
+            currentTurnEngineId = -1L;
+        }
         isStreaming = true;
         streamEndedThisTurn = false;
         // A new turn must never inherit the previous turn's draft marker. Clearing
@@ -1455,7 +1665,7 @@ public class OpenCodeMessageHandler implements MessageCallback {
         callbackHandler.notifyStreamStart();
     }
 
-    private void handleStreamEnd() {
+    private synchronized void handleStreamEnd() {
         if (!isStreaming && streamEndedThisTurn) {
             return;
         }
@@ -1466,22 +1676,12 @@ public class OpenCodeMessageHandler implements MessageCallback {
         // the webview can pair it with its streaming bubble and stop rendering a
         // second copy. Clearing before notify makes the frame self-describing.
         state.clearLiveAssistant();
-        // Settle the record ledger before the view re-renders: the turn's
-        // terminal status and end time are host facts, not a projection guess.
-        if (transcriptLog != null) {
-            TranscriptRecord.Status settleStatus = state.getError() != null
-                    ? TranscriptRecord.Status.ERROR
-                    : TranscriptRecord.Status.COMPLETE;
-            transcriptLog.settleTurn(activeTurnID, settleStatus, System.currentTimeMillis());
-            notifyTranscriptFact();
-        }
+        // Data plane flush only: the ledger status and busy/loading flags settle
+        // on the authoritative turn terminal, so the composer cannot flip to
+        // idle before the final answer has arrived.
         callbackHandler.notifyMessageUpdate(state.getMessages());
         callbackHandler.notifyStreamEnd();
-        state.setBusy(false);
-        state.setLoading(false);
-        state.updateLastModifiedTime();
         resetStreamingAccumulator();
-        callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
     }
 
     private void resetStreamingAccumulator() {

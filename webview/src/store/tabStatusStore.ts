@@ -11,6 +11,7 @@ import type { SessionTabData } from '../components/ChatHeader/types';
 export interface TabStatusSnapshot {
   loading: boolean;
   streamingActive: boolean;
+  activeTurnId: number | null;
   isThinking: boolean;
   status: string;
   revertBoundaryId: string | null;
@@ -29,6 +30,7 @@ export function statusSnapshotOf(tab: SessionTabData): TabStatusSnapshot {
   return {
     loading: tab.loading ?? false,
     streamingActive: tab.streamingActive ?? false,
+    activeTurnId: tab.activeTurnId ?? null,
     isThinking: tab.isThinking ?? false,
     status: tab.status ?? '',
     revertBoundaryId: tab.revertBoundaryId ?? null,

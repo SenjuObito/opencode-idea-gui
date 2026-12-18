@@ -12,7 +12,7 @@ import java.util.List;
  * One tab's outbox.
  *
  * <p>Why it lives on the host: only the host knows when a turn really settled
- * ({@code turn.settled}, {@code SessionState.isBusy()}), and the webview's
+ * ({@code turn.ended}, {@code SessionState.isBusy()}), and the webview's
  * {@code loading} flag is a projection that lags a commit behind. The old
  * global queue in the webview consumed "the active tab became idle", so an item
  * enqueued in A was sent to B after a tab switch. A queue owned by the tab

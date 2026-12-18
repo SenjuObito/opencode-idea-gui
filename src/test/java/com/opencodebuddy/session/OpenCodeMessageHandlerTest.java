@@ -379,5 +379,100 @@ public class OpenCodeMessageHandlerTest {
         assertEquals("summary text", completed.parts().get(0).get("text").getAsString());
         assertEquals(2, wakes.get());
     }
+
+    private OpencodeSession.SessionCallback countingCallback(
+            java.util.concurrent.atomic.AtomicInteger stateChanges,
+            java.util.concurrent.atomic.AtomicInteger terminals) {
+        return new OpencodeSession.SessionCallback() {
+            @Override
+            public void onMessageUpdate(java.util.List<OpencodeSession.Message> messages) {}
+            @Override
+            public void onStateChange(boolean busy, boolean loading, String error) {
+                stateChanges.incrementAndGet();
+            }
+            @Override
+            public void onStatusMessage(String message) {}
+            @Override
+            public void onSessionIdReceived(String sessionId) {}
+            @Override
+            public void onSessionTitleReceived(String sessionId, String title) {}
+            @Override
+            public void onPermissionRequested(com.opencodebuddy.permission.PermissionRequest request) {}
+            @Override
+            public void onThinkingStatusChanged(boolean isThinking) {}
+            @Override
+            public void onSlashCommandsReceived(java.util.List<String> slashCommands) {}
+            @Override
+            public void onNodeLog(String log) {}
+            @Override
+            public void onSummaryReceived(String summary) {}
+            @Override
+            public void onTurnEnd(String jsonContent) {
+                terminals.incrementAndGet();
+            }
+        };
+    }
+
+    @Test
+    public void testErrorAndCompleteFallbacksSettleTheHostTurnOnlyOnce() {
+        java.util.concurrent.atomic.AtomicInteger stateChanges =
+                new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger terminals =
+                new java.util.concurrent.atomic.AtomicInteger();
+        callbackHandler.setCallback(countingCallback(stateChanges, terminals));
+
+        handler.beginHostTurn();
+        handler.onError("boom");
+        handler.onMessage("turn_error", "{\"message\":\"late failure\"}");
+        handler.onComplete(com.opencodebuddy.provider.common.SDKResult.success("done"));
+        assertFalse(handler.settleHostTurn("error"));
+
+        assertEquals("one terminal from the first fallback", 1, terminals.get());
+        assertEquals("one state projection for the accepted terminal", 1, stateChanges.get());
+        assertFalse(state.isBusy());
+        assertEquals("boom", state.getError());
+    }
+
+    @Test
+    public void testTurnEndAndErrorFallbackSettleTheHostTurnOnlyOnce() {
+        java.util.concurrent.atomic.AtomicInteger stateChanges =
+                new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger terminals =
+                new java.util.concurrent.atomic.AtomicInteger();
+        callbackHandler.setCallback(countingCallback(stateChanges, terminals));
+
+        handler.beginHostTurn();
+        handler.onMessage("turn_end", "{\"turnId\":9,\"reason\":\"idle\"}");
+        handler.onError("late failure");
+        handler.onComplete(com.opencodebuddy.provider.common.SDKResult.success("done"));
+        assertFalse(handler.settleHostTurn("error"));
+
+        assertEquals(1, terminals.get());
+        assertEquals(1, stateChanges.get());
+        assertNull(state.getError());
+    }
+
+    @Test
+    public void testSettledEngineTurnIdCannotClearTheNextHostTurn() {
+        java.util.concurrent.atomic.AtomicInteger stateChanges =
+                new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger terminals =
+                new java.util.concurrent.atomic.AtomicInteger();
+        callbackHandler.setCallback(countingCallback(stateChanges, terminals));
+
+        handler.beginHostTurn();
+        handler.onMessage("turn_end", "{\"turnId\":7,\"reason\":\"idle\"}");
+        assertEquals(1, terminals.get());
+
+        // A new host turn is pending; the late repeat of engine turn 7 must
+        // be rejected and leave the new turn open for its own terminal.
+        handler.beginHostTurn();
+        handler.onMessage("turn_end", "{\"turnId\":7,\"reason\":\"idle\"}");
+        assertEquals(1, terminals.get());
+        assertEquals(1, stateChanges.get());
+
+        assertTrue(handler.settleHostTurn("idle"));
+        assertEquals(2, terminals.get());
+    }
 }
 

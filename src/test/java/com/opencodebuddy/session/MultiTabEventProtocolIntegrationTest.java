@@ -379,6 +379,13 @@ public class MultiTabEventProtocolIntegrationTest {
             awaitCalls(targetA, 2);
             awaitCalls(targetB, 2);
 
+            // The stream boundary only flushes; the tab owner settles the
+            // turn on a disconnect/terminal through finishActiveTurn.
+            assertTrue(adapterA.finishActiveTurn("disconnected"));
+            assertTrue(adapterB.finishActiveTurn("disconnected"));
+            awaitCalls(targetA, 3);
+            awaitCalls(targetB, 3);
+
             assertTrue("tab A did not end its turn",
                     targetA.calls.stream().anyMatch(e -> "turn.ended".equals(e.getType())));
             assertTrue("tab B did not end its turn",

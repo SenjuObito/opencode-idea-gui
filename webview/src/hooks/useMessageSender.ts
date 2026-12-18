@@ -354,9 +354,16 @@ export function useMessageSender({
     // The prompt becomes visible when the host records its id in the ledger.
     // The view keeps no second copy and does not match prompts by text.
 
-    // Set loading state
+    // Set loading state and mark the explicit optimistic pending turn. If a
+    // host turn is already running (queued send), keep its id; only an idle tab
+    // gets the 0 sentinel until turn.started carries the real host turnId.
     setLoading(true);
     setLoadingStartTime(Date.now());
+    getTabStore().updateActiveTab((tab) => ({
+      ...tab,
+      loading: true,
+      activeTurnId: tab.activeTurnId ?? 0,
+    }));
 
     // Scroll to bottom
     userPausedRef.current = false;

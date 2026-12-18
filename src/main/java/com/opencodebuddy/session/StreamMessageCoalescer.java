@@ -471,6 +471,28 @@ public class StreamMessageCoalescer {
     }
 
     /**
+     * Publish the ledger's pending changes synchronously, cancelling a delayed
+     * stage request.
+     *
+     * <p>Used by the tab turn owner when settling: the view must receive the
+     * final record changes before it receives {@code turn.ended}, and that
+     * ordering belongs to the settlement, not to a 50 ms timer racing the
+     * terminal event. The terminal event is enqueued through the same per-tab
+     * lane right after this call returns.</p>
+     */
+    public void flushTranscriptNow() {
+        if (callbackTarget.isDisposed()) {
+            return;
+        }
+        final com.opencodebuddy.tab.TabStreamRef snapshot = ref;
+        synchronized (lock) {
+            transcriptAlarm.cancelAllRequests();
+            transcriptPublishScheduled = false;
+        }
+        publishTranscript(snapshot);
+    }
+
+    /**
      * Dual-write the record-level transcript beside the legacy snapshot.
      *
      * <p>`transcript.open` replaces a view's document; `transcript.stage` folds

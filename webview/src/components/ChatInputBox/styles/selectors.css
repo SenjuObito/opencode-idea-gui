@@ -4,19 +4,78 @@
 .selector-button {
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px 6px;
-  height: 24px; /* 固定高度：模型/模式/推理力度三个按钮的 hover 背景高度必须一致 */
+  gap: 5px;
+  padding: 0 8px;
+  height: 28px; /* 固定高度：模型/模式/推理力度三个按钮的 hover 背景高度必须一致 */
   box-sizing: border-box;
-  line-height: 1; /* 消除不同子元素的行高差异（codicon 14px vs 文本 11px vs svg 12px） */
-  background: var(--button-bg);
-  border: none;
-  border-radius: 4px;
+  line-height: 1; /* 固定行盒，图标居中对齐，避免子元素度量差异 */
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12.5px;
   font-family: inherit;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.selector-button > .codicon {
+  align-self: center;
+  transform: none;
+}
+
+.selector-button--mode {
+  padding: 0 10px;
+  font-weight: 500;
+}
+
+.selector-button.mode-pill-build {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.24);
+  color: #60a5fa;
+}
+
+.selector-button.mode-pill-build:hover {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.36);
+  color: #93c5fd;
+}
+
+.selector-button.mode-pill-plan {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.26);
+  color: #fbbf24;
+}
+
+.selector-button.mode-pill-plan:hover {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fcd34d;
+}
+
+.selector-button.mode-pill-custom {
+  background: color-mix(in srgb, var(--mode-accent, #5294ff) 14%, transparent);
+  border-color: color-mix(in srgb, var(--mode-accent, #5294ff) 28%, transparent);
+  color: var(--mode-accent, var(--text-primary));
+}
+
+/* 所有选择器图标统一装进 14px 布局盒：codicon 的 ascent 是 14px，
+   SVG/img 的基线则是盒子底边，只有盒子高度一致，三个按钮的文字基线才会一致。 */
+.selector-icon-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  font-size: 14px;
+  line-height: 1;
+  align-self: center;
+  transform: none;
+}
+
+.selector-icon-box > * {
+  display: block;
 }
 
 .selector-button:hover {
@@ -78,6 +137,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+  line-height: 1.2;
+  align-self: center;
   transition: max-width 0.2s ease, opacity 0.2s ease, margin 0.2s ease;
 }
 
@@ -106,34 +167,43 @@
 }
 
 .selector-dropdown {
-  background: var(--dropdown-bg);
-  border: 1px solid var(--dropdown-border);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  min-width: 140px;
-  padding: 4px 0;
+  background: var(--bg-elevated, var(--dropdown-bg));
+  border: 1px solid var(--border-secondary, var(--dropdown-border));
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  min-width: 180px;
+  padding: 5px;
   white-space: nowrap;
   font-family: inherit;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.selector-dropdown::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .selector-option {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
   cursor: pointer;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 12.5px;
   font-family: inherit;
-  transition: background 0.1s;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .selector-option:hover {
-  background: var(--dropdown-hover);
+  background: var(--bg-hover, var(--dropdown-hover));
 }
 
 .selector-option.selected {
-  background: var(--dropdown-selected);
+  background: rgba(82, 148, 255, 0.12);
 }
 
 .selector-option .codicon {
@@ -186,7 +256,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  padding: 4px 4px 8px;
 }
 
 .selector-search-row--sticky {
@@ -194,39 +264,42 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--dropdown-bg);
-  border-bottom: 1px solid var(--dropdown-border);
+  background: var(--bg-elevated, var(--dropdown-bg));
+  border-bottom: 1px solid var(--border-primary, var(--dropdown-border));
+  margin-bottom: 4px;
 }
 
 .selector-search-input {
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  padding: 5px 8px;
-  border: 1px solid var(--dropdown-border);
-  border-radius: 4px;
-  background: var(--input-bg);
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-secondary, var(--dropdown-border));
+  border-radius: 8px;
+  background: var(--bg-secondary, var(--input-bg));
   color: var(--text-primary);
   font-size: 12px;
   font-family: inherit;
   outline: none;
+  transition: border-color 0.14s ease;
 }
 
 .selector-search-input:focus {
-  border-color: var(--accent-color);
+  border-color: var(--accent-secondary, var(--accent-color));
 }
 
 .selector-refresh-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   padding: 0;
-  background: var(--button-bg, transparent);
-  border: 1px solid var(--dropdown-border, transparent);
-  border-radius: 4px;
+  background: transparent;
+  border: 1px solid var(--border-secondary, var(--dropdown-border));
+  border-radius: 8px;
   color: var(--text-secondary);
   cursor: pointer;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
@@ -244,11 +317,11 @@
 }
 
 .selector-refresh-btn.is-success {
-  color: var(--vscode-testing-iconPassed, #49c068);
+  color: var(--color-success);
 }
 
 .selector-refresh-btn.is-error {
-  color: var(--vscode-testing-iconFailed, #f14c4c);
+  color: var(--color-error);
 }
 
 .selector-refresh-icon.spinning {
@@ -266,19 +339,47 @@
 
 /* Model dropdown: group headers + pin controls (OpenCode long catalogs) */
 .model-selector-dropdown {
-  min-width: 220px;
+  min-width: 288px;
+  padding: 6px;
+}
+
+/* Zero-gutter, zero-arrow scrollbar matching unified CustomSelect design */
+.model-selector-dropdown,
+.model-selector-dropdown > div,
+.model-selector-list {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.model-selector-dropdown::-webkit-scrollbar,
+.model-selector-dropdown > div::-webkit-scrollbar,
+.model-selector-list::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.model-selector-dropdown::-webkit-scrollbar-thumb,
+.model-selector-dropdown > div::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.model-selector-dropdown:hover::-webkit-scrollbar-thumb,
+.model-selector-dropdown > div:hover::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.38);
 }
 
 .model-selector-group-header {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px 2px;
-  font-size: 10px;
+  padding: 8px 10px 3px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
+  letter-spacing: 0.03em;
+  text-transform: none;
+  color: var(--text-tertiary, var(--text-secondary));
   user-select: none;
   cursor: default;
 }
@@ -339,6 +440,48 @@
 
 .selector-option-status:hover {
   background: transparent;
+}
+
+.selector-shortcut-hint,
+.reasoning-cycle-hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-primary, rgba(128, 128, 128, 0.22));
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-tertiary, var(--text-secondary));
+  cursor: default;
+  user-select: none;
+}
+
+.selector-shortcut-hint:hover,
+.reasoning-cycle-hint:hover {
+  background: transparent;
+}
+
+.selector-shortcut-hint-text {
+  margin-left: 2px;
+}
+
+.selector-shortcut-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-secondary);
+  background: var(--bg-hover, rgba(255, 255, 255, 0.055));
+  border: 1px solid var(--border-secondary, rgba(128, 128, 128, 0.35));
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.16);
 }
 
 .selector-option .mode-description {

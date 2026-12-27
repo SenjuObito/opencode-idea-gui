@@ -1,3 +1,4 @@
+import { CodiconSvg } from '../../CodiconSvg';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -9,8 +10,36 @@ import {
 import { useDropdownPosition } from '../../../hooks/useDropdownPosition';
 import { controlKeySymbol } from '../../../utils/platform';
 
+function effortBarsLevel(effort: ReasoningEffort): number {
+  const id = String(effort).toLowerCase();
+  if (id === 'max' || id === 'xhigh') return 3;
+  if (id === 'high') return 2;
+  if (id === 'medium' || id === 'default') return 1;
+  return 0;
+}
+
+function EffortSignalIcon({ level }: { level: ReasoningEffort }) {
+  const idx = effortBarsLevel(level);
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#60a5fa"
+      strokeWidth="2.3"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M5 18v-3" opacity="1" />
+      <path d="M10 18v-6" opacity={idx >= 1 ? 1 : 0.24} />
+      <path d="M15 18v-9" opacity={idx >= 2 ? 1 : 0.24} />
+      <path d="M20 18V6" opacity={idx >= 3 ? 1 : 0.24} />
+    </svg>
+  );
+}
+
 const RELATIVE_INLINE_BLOCK_STYLE: React.CSSProperties = { position: 'relative', display: 'inline-block' };
-const CHEVRON_ICON_STYLE: React.CSSProperties = { fontSize: '10px', marginLeft: '2px' };
 const DROPDOWN_STYLE: React.CSSProperties = {
   position: 'absolute',
   bottom: '100%',
@@ -27,29 +56,7 @@ const RECOMMENDED_TEXT_STYLE: React.CSSProperties = {
   fontWeight: 'normal',
 };
 
-/** 下拉顶部的快捷键提示行（非可点选项）。 */
-const CYCLE_HINT_STYLE: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '4px',
-  padding: '5px 10px',
-  opacity: 0.65,
-  cursor: 'default',
-  borderBottom: '1px solid var(--dropdown-border, rgba(128,128,128,0.25))',
-};
 
-const KBD_BADGE_STYLE: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  minWidth: '16px',
-  padding: '0 3px',
-  border: '1px solid var(--dropdown-border, rgba(128,128,128,0.4))',
-  borderRadius: 3,
-  fontSize: 10,
-  lineHeight: '14px',
-  fontFamily: 'inherit',
-};
 
 interface ReasoningSelectProps {
   value: ReasoningEffort;
@@ -187,11 +194,12 @@ export const ReasoningSelect = ({ value, onChange, disabled, selectedModel, curr
         className="selector-button"
         onClick={handleToggle}
         disabled={disabled}
-        title={t('reasoning.title', { defaultValue: 'Select reasoning depth' })}
+        data-tooltip={t('reasoning.title', { defaultValue: 'Select reasoning depth' })}
       >
-        <span className="codicon codicon-lightbulb" />
+        <span className="selector-icon-box">
+          <EffortSignalIcon level={currentLevel.id} />
+        </span>
         <span className="selector-button-text">{getReasoningText(currentLevel.id, 'label')}</span>
-        <span className={`codicon codicon-chevron-${isOpen ? 'up' : 'down'}`} style={CHEVRON_ICON_STYLE} />
       </button>
 
       {isOpen && (
@@ -202,13 +210,12 @@ export const ReasoningSelect = ({ value, onChange, disabled, selectedModel, curr
         >
           {/* Ctrl+T 切换力度（对齐 opencode TUI variant_cycle 键位） */}
           <div
-            className="selector-option reasoning-cycle-hint"
+            className="selector-shortcut-hint reasoning-cycle-hint"
             data-testid="reasoning-cycle-hint"
-            style={CYCLE_HINT_STYLE}
           >
-            <span style={KBD_BADGE_STYLE}>{controlKeySymbol()}</span>
-            <span style={KBD_BADGE_STYLE}>T</span>
-            <span>{t('reasoning.cycleHint', { defaultValue: 'Cycle reasoning effort' })}</span>
+            <kbd className="selector-shortcut-kbd">{controlKeySymbol()}</kbd>
+            <kbd className="selector-shortcut-kbd">T</kbd>
+            <span className="selector-shortcut-hint-text">{t('reasoning.cycleHint', { defaultValue: 'Cycle reasoning effort' })}</span>
           </div>
 
           {availableLevels.map((level) => (
@@ -216,9 +223,11 @@ export const ReasoningSelect = ({ value, onChange, disabled, selectedModel, curr
               key={level.id}
               className={`selector-option ${level.id === currentLevel.id ? 'selected' : ''}`}
               onClick={() => handleSelect(level.id)}
-              title={getReasoningText(level.id, 'description')}
+              data-tooltip={getReasoningText(level.id, 'description')}
             >
-              <span className={`codicon ${level.icon}`} />
+              <span className="selector-icon-box">
+                <EffortSignalIcon level={level.id} />
+              </span>
               <div style={LEVEL_INFO_STYLE}>
                 <div style={{ display: 'flex', alignItems: 'center' }}>
                   <span>{getReasoningText(level.id, 'label')}</span>
@@ -232,10 +241,9 @@ export const ReasoningSelect = ({ value, onChange, disabled, selectedModel, curr
                     </span>
                   )}
                 </div>
-                <span className="mode-description">{getReasoningText(level.id, 'description')}</span>
               </div>
               {level.id === currentLevel.id && (
-                <span className="codicon codicon-check check-mark" />
+                <CodiconSvg name="check" className="codicon codicon-check check-mark" />
               )}
             </div>
           ))}

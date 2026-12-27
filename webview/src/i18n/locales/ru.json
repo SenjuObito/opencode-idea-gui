@@ -24,7 +24,10 @@
     "info": "Информация",
     "seconds": "с",
     "minutes": "м",
-    "optional": "Необязательно"
+    "optional": "Необязательно",
+    "retry": "Перезагрузить",
+    "pendingApproval": "Ожидание действия",
+    "moreSessions": "Больше сессий"
   },
   "chat": {
     "renameSession": "Переименовать",
@@ -181,7 +184,25 @@
     "filesEmpty": "Подходящие файлы не найдены",
     "openSourceBanner": "Этот проект гарантированно 100% с открытым исходным кодом и бесплатный (остерегайтесь пиратских проектов)",
     "openSourceBannerStar": "Star",
-    "openSourceBannerStarAria": "Открыть репозиторий на GitHub и поставить звезду"
+    "openSourceBannerStarAria": "Открыть репозиторий на GitHub и поставить звезду",
+    "renderError": "Ошибка отрисовки сообщения",
+    "forkSession": "Ответвить сессию",
+    "exportMarkdown": "Экспортировать в Markdown",
+    "closeOtherTabs": "Закрыть другие вкладки",
+    "closeTabsToRight": "Закрыть вкладки справа",
+    "closeTabsToLeft": "Закрыть вкладки слева",
+    "closeAllTabs": "Закрыть все вкладки",
+    "tabBusy": "Генерация",
+    "tabWaiting": "Требуется действие",
+    "sendFailedNoTab": "Ошибка отправки: вкладка не найдена",
+    "sessionRail": {
+      "title": "Сессии",
+      "filterPlaceholder": "Фильтр сессий…",
+      "empty": "Нет подходящих сессий",
+      "expand": "Развернуть панель",
+      "collapse": "Свернуть панель",
+      "running": "Выполняется"
+    }
   },
   "settings": {
     "title": "Настройки",
@@ -390,6 +411,14 @@
         "label": "Путь к OpenCode",
         "placeholder": "напр. /usr/local/bin/opencode — оставьте пустым для автовыбора",
         "hint": "Необязательный пользовательский бинарный файл opencode для запуска сервиса opencode. Оставьте пустым для поиска в PATH и стандартных местах установки (~/.opencode/bin). Вступает в силу после перезапуска демона при сохранении."
+      },
+      "sessionLayout": {
+        "label": "Управление сессиями",
+        "description": "Выберите способ отображения сессий (вертикальная панель только в чате)",
+        "default": "По умолчанию",
+        "defaultDesc": "Горизонтальные вкладки сверху с раскрытием при наведении",
+        "vertical": "Вертикально",
+        "verticalDesc": "Сворачиваемая левая панель сессий в окне чата"
       }
     },
     "providers": "Управление провайдерами",
@@ -725,7 +754,11 @@
       "summary": "{{installed}} / {{total}} установлено",
       "moreComingSoon": "Скоро будет больше",
       "copyPath": "Копировать путь"
-    }
+    },
+    "contactTitle": "Контакты",
+    "contactDesc": "Подпишитесь или свяжитесь через платформы ниже",
+    "contactDouyin": "Douyin",
+    "contactXiaohongshu": "Xiaohongshu"
   },
   "history": {
     "title": "История",
@@ -802,7 +835,11 @@
       "claude-vscode": "Этот сеанс был создан расширением VS Code и по умолчанию не отображается в CLI. Нажмите 'Преобразовать в CLI', чтобы он появился в списке /resume терминала CLI",
       "remote": "Этот сеанс был создан удаленным экземпляром OpenCode",
       "sdk": "This session was created by the OpenCode plugin via the SDK."
-    }
+    },
+    "convertSuccess": "Сессия преобразована для распознавания CLI",
+    "convertFailed": "Ошибка преобразования",
+    "retry": "Повторить",
+    "loadTimeout": "Истекло время загрузки истории"
   },
   "permission": {
     "dialogTitle": "Запрос разрешения",
@@ -827,7 +864,8 @@
     "approvedStatus": "Разрешено",
     "approvedAlwaysStatus": "Всегда разрешать",
     "deniedStatus": "Отклонено",
-    "timeoutWarning": "Ответьте в течение {{seconds}} сек, иначе диалог закроется"
+    "timeoutWarning": "Ответьте в течение {{seconds}} сек, иначе диалог закроется",
+    "timedOut": "Время ожидания истекло — сеанс остановлен"
   },
   "askUserQuestion": {
     "title": "У OpenCode есть несколько вопросов к вам",
@@ -1533,7 +1571,7 @@
     "resolvingUsage": "Определение конфигурации…"
   },
   "fileContext": {
-    "placeholder": "Файловый контекст",
+    "placeholder": "Контекст файла",
     "enableTitle": "Включить файловый контекст?",
     "enableDescription": "При включении путь к открытому в редакторе файлу будет отправлен ИИ. Примечание: передаётся только путь к файлу, а не его содержимое.",
     "enable": "Включить",

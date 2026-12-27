@@ -4,6 +4,7 @@
  */
 
 import { useEffect } from 'react';
+import i18n from 'i18next';
 import type { ServerToolsState, McpTool, RefreshLog, CacheKeys } from '../types';
 import { writeToolsCache } from '../utils';
 import { hostEventHandler, registerHostEvents, unregisterHostEvents } from '../../../utils/hostEventRegistry';
@@ -70,7 +71,7 @@ export function useToolsUpdate({
             }
           }));
           onLog(
-            `获取工具列表失败: ${error}`,
+            i18n.t('mcp.tools.fetchFailed', { error }),
             'error',
             error,
             serverName || serverId
@@ -89,7 +90,7 @@ export function useToolsUpdate({
         }));
 
         onLog(
-          `工具列表为空，服务器已连接但没有可用工具`,
+          i18n.t('mcp.tools.emptyConnected'),
           'warning',
           undefined,
           serverName || serverId
@@ -97,7 +98,7 @@ export function useToolsUpdate({
       } catch (e) {
         console.error('[MCP] Failed to parse tools update:', e);
         onLog(
-          `解析工具列表失败: ${e}`,
+          i18n.t('mcp.tools.parseFailed', { error: e }),
           'error'
         );
       }

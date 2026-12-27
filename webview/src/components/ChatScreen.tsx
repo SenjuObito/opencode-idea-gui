@@ -270,6 +270,11 @@ export const ChatScreen = ({
             <WelcomeScreen
               currentProvider={currentProvider}
               t={t}
+              onStarterSelect={(prompt) => {
+                setDraftInput(prompt);
+                chatInputRef.current?.setValue(prompt);
+                chatInputRef.current?.focus();
+              }}
             />
           )}
 

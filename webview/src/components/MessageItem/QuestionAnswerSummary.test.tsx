@@ -1,9 +1,10 @@
 import { render } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TFunction } from 'i18next';
-import type { OpencodeContentBlock, ToolResultBlock } from '../../types';
+import type { ClaudeContentBlock, ToolResultBlock } from '../../types';
 import { QuestionAnswerSummary } from './QuestionAnswerSummary';
 import { ContentBlockRenderer } from './ContentBlockRenderer';
+import { clearQuestionAnswers, setQuestionAnswer } from '../../store/questionAnswerStore';
 
 // t returns the i18next fallback when provided, else the key. This mirrors a
 // missing-translation situation and lets us assert the real Chinese fallbacks
@@ -121,13 +122,13 @@ describe('QuestionAnswerSummary status badge', () => {
 });
 
 describe('ContentBlockRenderer askuserquestion status inference', () => {
-  const askBlock = (): OpencodeContentBlock =>
+  const askBlock = (): ClaudeContentBlock =>
     ({
       type: 'tool_use',
       name: 'askuserquestion',
       id: 'tool-1',
       input: { questions },
-    }) as unknown as OpencodeContentBlock;
+    }) as unknown as ClaudeContentBlock;
 
   function renderAsk(findToolResult: () => ToolResultBlock | null) {
     return render(
@@ -206,37 +207,80 @@ describe('ContentBlockRenderer askuserquestion status inference', () => {
     expect(container.querySelector('.codicon-check')).toBeNull();
     expect(getByText('已取消')).toBeTruthy();
   });
+});
 
-  it('safely handles non-array string questions without throwing e.map is not a function', () => {
+describe('QuestionAnswerSummary malformed questions', () => {
+  it('renders nothing instead of throwing when questions is not an array', () => {
     const { container } = render(
       <QuestionAnswerSummary
-        questions={'Single string question' as any}
+        questions={'not-an-array' as unknown as typeof questions}
         answer={null}
         t={t}
       />,
     );
-    expect(container.querySelector('.qas-question')?.textContent).toBe('Single string question');
+    expect(container.innerHTML).toBe('');
   });
 
-  it('safely handles single object question without throwing e.map is not a function', () => {
-    const { container } = render(
+  it('ignores non-object question entries', () => {
+    const { container, getByText } = render(
       <QuestionAnswerSummary
-        questions={{ question: 'Object based question' } as any}
-        answer={null}
+        questions={[null, 'junk', { question: 'Pick a color?', header: 'Choice' }] as unknown as typeof questions}
+        answer={answeredResult()}
         t={t}
+        status="answered"
       />,
     );
-    expect(container.querySelector('.qas-question')?.textContent).toBe('Object based question');
+    expect(getByText('Pick a color?')).toBeTruthy();
+    expect(container.querySelectorAll('.qas-summary-row')).toHaveLength(1);
+  });
+});
+
+describe('ContentBlockRenderer askuserquestion with a malformed message input', () => {
+  beforeEach(() => {
+    clearQuestionAnswers();
   });
 
-  it('safely renders null when questions is invalid or empty', () => {
-    const { container } = render(
-      <QuestionAnswerSummary
-        questions={{} as any}
-        answer={null}
+  const askBlock = (inputQuestions: unknown): ClaudeContentBlock =>
+    ({
+      type: 'tool_use',
+      name: 'askuserquestion',
+      id: 'tool-1',
+      input: { questions: inputQuestions },
+    }) as unknown as ClaudeContentBlock;
+
+  function renderAsk(inputQuestions: unknown) {
+    return render(
+      <ContentBlockRenderer
+        block={askBlock(inputQuestions)}
+        messageIndex={0}
+        messageType="assistant"
+        isStreaming={false}
+        isThinkingExpanded={false}
+        isThinking={false}
+        isLastMessage={false}
+        isLastBlock={false}
         t={t}
+        onToggleThinking={() => {}}
+        findToolResult={() => null}
       />,
     );
-    expect(container.firstChild).toBeNull();
+  }
+
+  it('does not crash when the message input questions is not an array', () => {
+    const { container } = renderAsk('not-an-array');
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('prefers the host-normalized questions once the answer arrives', () => {
+    setQuestionAnswer({
+      callId: 'tool-1',
+      requestId: 'req-1',
+      questions: [{ question: 'Pick a color?', header: 'Choice' }],
+      answers: { 'Pick a color?': 'Blue' },
+    });
+
+    const { getByText } = renderAsk('not-an-array');
+    expect(getByText('Pick a color?')).toBeTruthy();
+    expect(getByText('Blue')).toBeTruthy();
   });
 });

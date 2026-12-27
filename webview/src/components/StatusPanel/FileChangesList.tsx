@@ -1,3 +1,4 @@
+import { CodiconSvg } from '../CodiconSvg';
 import { memo, useCallback } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -59,7 +60,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
       {isPending && (
         <span
           className="file-change-status status-pending codicon codicon-loading codicon-modifier-spin"
-          title={t('statusPanel.editsPending')}
+          data-tooltip={t('statusPanel.editsPending')}
         />
       )}
 
@@ -73,7 +74,7 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
         tabIndex={0}
         onClick={handleOpen}
         onKeyDown={handleOpenKeyDown}
-        title={fileChange.filePath}
+        data-tooltip={fileChange.filePath}
       >
         {fileChange.fileName}
       </span>
@@ -91,21 +92,21 @@ const FileChangeRow = memo(({ fileChange, isUndoing, onOpen, onShowDiff, onUndo,
         <button
           className="file-change-action-btn diff-btn"
           onClick={handleShowDiff}
-          title={t('statusPanel.showDiff')}
+          data-tooltip={t('statusPanel.showDiff')}
           disabled={isPending}
         >
-          <span className="codicon codicon-diff" />
+          <CodiconSvg name="diff" className="codicon codicon-diff" />
         </button>
         <button
           className="file-change-action-btn undo-btn"
           onClick={handleUndo}
-          title={t('statusPanel.undoChanges')}
+          data-tooltip={t('statusPanel.undoChanges')}
           disabled={isUndoing || isPending}
         >
           {isUndoing ? (
-            <span className="codicon codicon-loading codicon-modifier-spin" />
+            <CodiconSvg name="loading" spin className="codicon codicon-loading" />
           ) : (
-            <span className="codicon codicon-discard" />
+            <CodiconSvg name="discard" className="codicon codicon-discard" />
           )}
         </button>
       </div>
@@ -144,31 +145,43 @@ const FileChangesList = memo(({
     return <div className="status-panel-empty">{t('statusPanel.noFileChanges')}</div>;
   }
 
+  const totalAdditions = fileChanges.reduce((sum, fc) => sum + fc.additions, 0);
+  const totalDeletions = fileChanges.reduce((sum, fc) => sum + fc.deletions, 0);
+
   return (
-    <div className="file-changes-container">
-      {/* Batch action buttons */}
-      <div className="file-changes-actions-bar">
-        <button
-          className="file-changes-action-btn discard-all-btn"
-          onClick={onDiscardAllClick}
-          disabled={isDiscardingAll}
-          title={t('statusPanel.discardAll')}
-        >
-          {isDiscardingAll ? (
-            <span className="codicon codicon-loading codicon-modifier-spin" />
-          ) : (
-            <span className="codicon codicon-trash" />
+    <div className="sp-pop-shell file-changes-container">
+      {/* Header + batch action buttons */}
+      <div className="sp-pop-head">
+        <div className="sp-pop-head-left">
+          <span className="sp-pop-title">{t('statusPanel.editsTab')}</span>
+          <span className="sp-pop-badge">{fileChanges.length}</span>
+          {(totalAdditions > 0 || totalDeletions > 0) && (
+            <span className="file-change-stats">
+              {totalAdditions > 0 && <span className="additions">+{totalAdditions}</span>}
+              {totalDeletions > 0 && <span className="deletions">-{totalDeletions}</span>}
+            </span>
           )}
-          <span>{t('statusPanel.discardAll')}</span>
-        </button>
-        <button
-          className="file-changes-action-btn keep-all-btn"
-          onClick={onKeepAllClick}
-          title={t('statusPanel.keepAll')}
-        >
-          <span className="codicon codicon-check-all" />
-          <span>{t('statusPanel.keepAll')}</span>
-        </button>
+        </div>
+        <div className="sp-pop-actions">
+          <button
+            className="sp-mini-btn sp-mini-btn--danger"
+            onClick={onDiscardAllClick}
+            disabled={isDiscardingAll}
+            data-tooltip={t('statusPanel.discardAll')}
+          >
+            {isDiscardingAll && (
+              <CodiconSvg name="loading" spin className="codicon codicon-loading" />
+            )}
+            <span>{t('statusPanel.discardAll')}</span>
+          </button>
+          <button
+            className="sp-mini-btn sp-mini-btn--primary"
+            onClick={onKeepAllClick}
+            data-tooltip={t('statusPanel.keepAll')}
+          >
+            <span>{t('statusPanel.keepAll')}</span>
+          </button>
+        </div>
       </div>
 
       {/* File list */}

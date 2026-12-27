@@ -31,169 +31,204 @@
       #boot-splash {
         position: absolute;
         inset: 0;
+        z-index: 9999;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background-color: #121317;
-        color: #f1f5f9;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
-          'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC',
-          'Noto Sans CJK SC', 'Noto Sans SC', system-ui, sans-serif;
+        pointer-events: auto;
+        opacity: 1;
+        transition: opacity 280ms ease;
+        background: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1e1e));
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+
+      #boot-splash.boot-fade-out {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #boot-splash .boot-bg-glow {
+        position: absolute;
+        width: 380px;
+        height: 380px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(14, 165, 233, 0.16) 0%, transparent 65%);
+        filter: blur(36px);
+        pointer-events: none;
+      }
+
+      [data-theme="light"] #boot-splash .boot-bg-glow {
+        background: radial-gradient(circle, rgba(14, 165, 233, 0.20) 0%, transparent 65%);
+      }
+
+      #boot-splash .boot-badge-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      #boot-splash .boot-halo {
+        position: absolute;
+        width: 124px;
+        height: 124px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(0, 242, 254, 0.30) 0%, rgba(99, 102, 241, 0.16) 48%, transparent 74%);
+        filter: blur(18px);
+        pointer-events: none;
+      }
+
+      #boot-splash .boot-badge {
+        position: relative;
+        width: 76px;
+        height: 76px;
+        border-radius: 22px;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.03) 100%);
+        box-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.45);
+      }
+
+      #boot-splash .boot-badge::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 22px;
+        padding: 1.2px;
+        background: linear-gradient(135deg, rgba(56, 189, 248, 0.65), rgba(168, 85, 247, 0.38));
+        -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask-composite: exclude;
+        pointer-events: none;
+      }
+
+      [data-theme="light"] #boot-splash .boot-badge {
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(240, 245, 255, 0.78) 100%);
+        box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.14);
+      }
+
+      #boot-splash .boot-sheen {
+        position: absolute;
+        inset: -20% 0;
+        width: 55%;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.26) 50%, rgba(255, 255, 255, 0) 100%);
         pointer-events: none;
         overflow: hidden;
         animation: boot-splash-fade-in 260ms ease-out both;
       }
 
-      /* Ambient Aurora breathing background */
-      #boot-splash-aura {
-        position: absolute;
-        width: 240px;
-        height: 240px;
-        border-radius: 50%;
-        background: radial-gradient(circle, rgba(56, 189, 248, 0.18) 0%, rgba(99, 102, 241, 0.08) 45%, transparent 70%);
-        filter: blur(24px);
-        animation: boot-splash-aura-breathe 3.6s ease-in-out infinite;
-        pointer-events: none;
-      }
-
-      /* Floating Logo Container */
-      #boot-splash-container {
+      #boot-splash .boot-mark {
         position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        z-index: 10;
-        animation: boot-splash-float 4s ease-in-out infinite;
+        z-index: 1;
+        width: 34px;
+        height: 42px;
       }
 
-      /* 3D Glass Badge */
-      #boot-splash-badge {
+      #boot-splash .boot-frame {
+        fill: #f8fafc;
+      }
+
+      #boot-splash .boot-void {
+        fill: #08090e;
+      }
+
+      [data-theme="light"] #boot-splash .boot-frame {
+        fill: #1e293b;
+      }
+
+      [data-theme="light"] #boot-splash .boot-void {
+        fill: #ffffff;
+      }
+
+      #boot-splash .boot-title {
         position: relative;
-        width: 80px;
-        height: 80px;
-        border-radius: 22px;
-        background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%);
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.65), inset 0 1px 1px 0 rgba(255, 255, 255, 0.25);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
+        z-index: 1;
+        margin-top: 28px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: #f5f7fa;
       }
 
-      /* Specular Glint Sheen */
-      #boot-splash-sheen {
-        position: absolute;
-        inset: -100%;
-        width: 300%;
-        height: 300%;
-        background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.25) 50%, transparent 60%);
-        animation: boot-splash-sheen-sweep 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-        pointer-events: none;
+      [data-theme="light"] #boot-splash .boot-title {
+        color: #0f172a;
       }
 
-      /* SVG Core animation */
-      #boot-splash-svg {
+      #boot-splash .boot-status {
         position: relative;
-        z-index: 2;
-        filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.5));
-      }
-      #boot-splash-core {
-        animation: boot-splash-core-breathe 2.4s ease-in-out infinite;
-      }
-
-      /* Title & Loading Pill */
-      #boot-splash-title {
-        margin-top: 18px;
-        font-size: 14px;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-        color: #f8fafc;
-      }
-      #boot-splash-pill {
+        z-index: 1;
         margin-top: 10px;
-        display: inline-flex;
+        display: flex;
         align-items: center;
-        gap: 7px;
-        padding: 4px 12px;
-        border-radius: 9999px;
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        font-size: 11px;
+        gap: 8px;
+        font-size: 12px;
         color: #94a3b8;
-        font-family: inherit;
-      }
-      #boot-splash-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background-color: #38bdf8;
-        box-shadow: 0 0 8px #38bdf8;
-        animation: boot-splash-dot-pulse 1.8s ease-in-out infinite;
       }
 
-      /* Light mode adaptation */
-      [data-theme="light"] #boot-splash {
-        background-color: #f8fafc;
-        color: #0f172a;
-      }
-      [data-theme="light"] #boot-splash-aura {
-        background: radial-gradient(circle, rgba(56, 189, 248, 0.16) 0%, rgba(99, 102, 241, 0.08) 45%, transparent 70%);
-      }
-      [data-theme="light"] #boot-splash-badge {
-        background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(240, 246, 255, 0.85) 100%);
-        border: 1px solid rgba(255, 255, 255, 0.9);
-        box-shadow: 0 16px 32px -8px rgba(15, 23, 42, 0.12), inset 0 1px 2px 0 rgba(255, 255, 255, 1);
-      }
-      [data-theme="light"] #boot-splash-title {
-        color: #0f172a;
-      }
-      [data-theme="light"] #boot-splash-pill {
-        background: rgba(0, 0, 0, 0.04);
-        border: 1px solid rgba(0, 0, 0, 0.06);
+      [data-theme="light"] #boot-splash .boot-status {
         color: #64748b;
       }
 
-      /* Keyframes */
-      @keyframes boot-splash-fade-in {
-        from { opacity: 0; }
-        to { opacity: 1; }
-      }
-      @keyframes boot-splash-aura-breathe {
-        0%, 100% { transform: scale(0.92); opacity: 0.4; }
-        50% { transform: scale(1.12); opacity: 0.8; }
-      }
-      @keyframes boot-splash-float {
-        0%, 100% { transform: translateY(0); }
-        50% { transform: translateY(-4px); }
-      }
-      @keyframes boot-splash-sheen-sweep {
-        0% { transform: translateX(-150%) skewX(-20deg); opacity: 0; }
-        20% { opacity: 0.6; }
-        60% { opacity: 0.6; }
-        100% { transform: translateX(180%) skewX(-20deg); opacity: 0; }
-      }
-      @keyframes boot-splash-core-breathe {
-        0%, 100% { transform: scale(1); filter: drop-shadow(0 0 3px rgba(56, 189, 248, 0.4)); }
-        50% { transform: scale(1.05); filter: drop-shadow(0 0 10px rgba(192, 132, 252, 0.8)); }
-      }
-      @keyframes boot-splash-dot-pulse {
-        0%, 100% { opacity: 0.4; transform: scale(0.9); }
-        50% { opacity: 1; transform: scale(1.15); }
+      #boot-splash .boot-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #06b6d4;
+        flex-shrink: 0;
       }
 
-      @media (prefers-reduced-motion: reduce) {
-        #boot-splash,
-        #boot-splash-aura,
-        #boot-splash-container,
-        #boot-splash-sheen,
-        #boot-splash-core,
-        #boot-splash-dot {
-          animation: none !important;
+      @media (prefers-reduced-motion: no-preference) {
+        #boot-splash .boot-halo {
+          animation: boot-aura-breath 3.7s ease-in-out infinite;
+        }
+        #boot-splash .boot-sheen {
+          animation: boot-sheen-sweep 3.2s linear infinite;
+        }
+        #boot-splash .boot-dot {
+          animation: boot-dot-breath 3.7s ease-in-out infinite;
+        }
+      }
+
+      @keyframes boot-aura-breath {
+        0%, 100% {
+          transform: scale(1.1);
+          opacity: 0.9;
+        }
+        50% {
+          transform: scale(0.92);
+          opacity: 0.48;
+        }
+      }
+
+      @keyframes boot-sheen-sweep {
+        0% {
+          transform: translateX(-140%) skewX(-24deg);
+          opacity: 0;
+        }
+        18% {
+          opacity: 1;
+        }
+        75% {
+          opacity: 1;
+        }
+        100% {
+          transform: translateX(220%) skewX(-24deg);
+          opacity: 0;
+        }
+      }
+
+      @keyframes boot-dot-breath {
+        0%, 100% {
+          opacity: 1;
+          box-shadow: 0 0 8px rgba(6, 182, 212, 0.75);
+        }
+        50% {
+          opacity: 0.52;
+          box-shadow: 0 0 2px rgba(6, 182, 212, 0.25);
         }
       }
     </style>
@@ -222,72 +257,73 @@
       })();
     </script>
   </head>
-  <body>
-    <div id="app">
-      <div id="boot-splash" aria-hidden="true">
-        <div id="boot-splash-aura"></div>
-        <div id="boot-splash-container">
-          <div id="boot-splash-badge">
-            <div id="boot-splash-sheen"></div>
-            <svg id="boot-splash-svg" width="46" height="46" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="boot-holo-flow" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#38bdf8">
-                    <animate attributeName="stop-color" values="#38bdf8;#818cf8;#c084fc;#38bdf8" dur="4s" repeatCount="indefinite" />
-                  </stop>
-                  <stop offset="50%" stop-color="#818cf8">
-                    <animate attributeName="stop-color" values="#818cf8;#c084fc;#38bdf8;#818cf8" dur="4s" repeatCount="indefinite" />
-                  </stop>
-                  <stop offset="100%" stop-color="#c084fc">
-                    <animate attributeName="stop-color" values="#c084fc;#38bdf8;#818cf8;#c084fc" dur="4s" repeatCount="indefinite" />
-                  </stop>
-                </linearGradient>
-                <linearGradient id="boot-frame-edge" x1="11" y1="8" x2="33" y2="36" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#00f2fe" stop-opacity="0.9" />
-                  <stop offset="100%" stop-color="#6366f1" stop-opacity="0.4" />
-                </linearGradient>
-                <filter id="boot-holo-glow" x="14" y="16" width="16" height="18" filterUnits="userSpaceOnUse">
-                  <feGaussianBlur stdDeviation="1.5" result="blur" />
-                  <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                </filter>
-              </defs>
-              <!-- Authentic OpenCode Vertical Frame -->
-              <rect x="11" y="8" width="22" height="28" rx="2.8" fill="#f8fafc" />
-              <rect x="11" y="8" width="22" height="28" rx="2.8" stroke="url(#boot-frame-edge)" stroke-width="0.8" />
-              <!-- Inner Hollow Void -->
-              <rect x="16.5" y="13.5" width="11" height="17" rx="1.2" fill="#090a10" />
-              <!-- Holographic Core with Prismatic Liquid Flow -->
-              <rect id="boot-splash-core" x="16.5" y="19" width="11" height="11.5" rx="1.2" fill="url(#boot-holo-flow)" filter="url(#boot-holo-glow)" />
-            </svg>
-          </div>
-          <div id="boot-splash-title">OpenCode Buddy</div>
-          <div id="boot-splash-pill">
-            <span id="boot-splash-dot"></span>
-            <span id="boot-splash-status">Initializing...</span>
-          </div>
+  <body data-page-node-id="3Emlpq35sr8GuSn9jrhB1i">
+    <div id="boot-splash" aria-hidden="true">
+      <div class="boot-bg-glow"></div>
+      <div class="boot-badge-wrap">
+        <div class="boot-halo"></div>
+        <div class="boot-badge">
+          <div class="boot-sheen"></div>
+          <svg class="boot-mark" viewBox="0 0 34 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="boot-edge" x1="0" y1="0" x2="34" y2="42" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#00f2fe" stop-opacity="0.72" />
+                <stop offset="100%" stop-color="#6366f1" stop-opacity="0.32" />
+              </linearGradient>
+              <linearGradient id="boot-holo" x1="8.5" y1="16" x2="25.5" y2="34" gradientUnits="userSpaceOnUse">
+                <stop id="boot-holo-stop-1" offset="0%" stop-color="#38bdf8" />
+                <stop id="boot-holo-stop-2" offset="100%" stop-color="#818cf8" />
+              </linearGradient>
+            </defs>
+            <rect class="boot-frame" x="0.5" y="0.5" width="33" height="41" rx="5.5" stroke="url(#boot-edge)" stroke-width="1" />
+            <rect class="boot-void" x="8.5" y="8" width="17" height="26" rx="3" />
+            <rect x="8.5" y="16" width="17" height="18" rx="3" fill="url(#boot-holo)" />
+          </svg>
         </div>
+      </div>
+      <div class="boot-title">OpenCode Buddy</div>
+      <div class="boot-status">
+        <span class="boot-dot"></span>
+        <span>正在准备 OpenCode 服务…</span>
       </div>
     </div>
     <script>
-      // Follow browser or system language for boot splash status text
       (function() {
-        try {
-          var lang = (navigator.language || navigator.userLanguage || '').toLowerCase();
-          var statusEl = document.getElementById('boot-splash-status');
-          if (statusEl) {
-            if (lang.indexOf('zh') === 0) {
-              statusEl.textContent = '正在初始化...';
-            } else if (lang.indexOf('ja') === 0) {
-              statusEl.textContent = '初期化中...';
-            } else if (lang.indexOf('ko') === 0) {
-              statusEl.textContent = '초기화 중...';
-            } else {
-              statusEl.textContent = 'Initializing...';
-            }
-          }
-        } catch (e) {}
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          return;
+        }
+        var keys = [
+          [56, 189, 248],   // #38bdf8
+          [129, 140, 248],  // #818cf8
+          [192, 132, 252],  // #c084fc
+        ];
+        function lerpColor(elapsed, offset) {
+          var cycle = ((elapsed * 0.25 + offset) % 1 + 1) % 1;
+          var scaled = cycle * keys.length;
+          var i1 = Math.floor(scaled) % keys.length;
+          var i2 = (i1 + 1) % keys.length;
+          var t = scaled - Math.floor(scaled);
+          var c1 = keys[i1], c2 = keys[i2];
+          var r = Math.round(c1[0] + (c2[0] - c1[0]) * t);
+          var g = Math.round(c1[1] + (c2[1] - c1[1]) * t);
+          var b = Math.round(c1[2] + (c2[2] - c1[2]) * t);
+          return 'rgb(' + r + ',' + g + ',' + b + ')';
+        }
+        var start = performance.now();
+        function tick() {
+          var splash = document.getElementById('boot-splash');
+          if (!splash) return;
+          var elapsed = (performance.now() - start) / 1000;
+          var s1 = document.getElementById('boot-holo-stop-1');
+          var s2 = document.getElementById('boot-holo-stop-2');
+          if (s1) s1.setAttribute('stop-color', lerpColor(elapsed, 0));
+          if (s2) s2.setAttribute('stop-color', lerpColor(elapsed, 0.5));
+          requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
       })();
     </script>
+    <div id="app" data-page-node-id="te4e4ca0HwPFMDqC4CfltZ"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

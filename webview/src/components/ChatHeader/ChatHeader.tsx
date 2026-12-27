@@ -1,3 +1,4 @@
+import { CodiconSvg } from '../CodiconSvg';
 import React from 'react';
 import type { TFunction } from 'i18next';
 import { BackIcon } from '../Icons';
@@ -27,6 +28,9 @@ export interface ChatHeaderProps {
   onHistory: () => void;
   onSettings: () => void;
   onOpenSearch?: () => void;
+  sessionLayout?: 'default' | 'vertical';
+  sessionRailOpen?: boolean;
+  onToggleSessionRail?: () => void;
 }
 
 export function ChatHeader({
@@ -52,11 +56,18 @@ export function ChatHeader({
   onHistory,
   onSettings,
   onOpenSearch,
+  sessionLayout = 'default',
+  sessionRailOpen = false,
+  onToggleSessionRail,
 }: ChatHeaderProps): React.ReactElement | null {
 
   if (currentView === 'settings') {
     return null;
   }
+
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  const activeTabBusy = Boolean(activeTab?.loading || activeTab?.streamingActive);
+  const activeTabTitle = activeTab?.title || t('common.newSession', { defaultValue: 'New Chat' });
 
   return (
     <div className="header">
@@ -65,6 +76,29 @@ export function ChatHeader({
           <button className="back-button" onClick={onBack} data-tooltip={t('common.back')}>
             <BackIcon /> {t('common.back')}
           </button>
+        ) : sessionLayout === 'vertical' ? (
+          <div className="vertical-header-title">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onToggleSessionRail}
+              data-tooltip={sessionRailOpen
+                ? t('chat.sessionRail.collapse', { defaultValue: 'Collapse session rail' })
+                : t('chat.sessionRail.expand', { defaultValue: 'Expand session rail' })}
+              aria-label={sessionRailOpen
+                ? t('chat.sessionRail.collapse', { defaultValue: 'Collapse session rail' })
+                : t('chat.sessionRail.expand', { defaultValue: 'Expand session rail' })}
+            >
+              <CodiconSvg name="layout-sidebar-left" className="codicon codicon-layout-sidebar-left" />
+            </button>
+            {activeTabBusy && (
+              <span
+                className="session-rail-dot is-busy"
+                data-tooltip={t('chat.sessionRail.running', { defaultValue: 'Running' })}
+              />
+            )}
+            <span className="vertical-header-title-text" data-tooltip={activeTabTitle}>{activeTabTitle}</span>
+          </div>
         ) : (
           <SessionTabBar
             tabs={tabs}
@@ -96,8 +130,10 @@ export function ChatHeader({
               data-tooltip={t('common.newSession', { defaultValue: 'New Chat' })}
               aria-label={t('common.newSession', { defaultValue: 'New Chat' })}
             >
-              <span className="codicon codicon-plus" />
+              <CodiconSvg name="plus" className="codicon codicon-plus" />
             </button>
+
+            <span className="header-action-divider" aria-hidden="true" />
 
             {onOpenSearch && (
               <button
@@ -106,7 +142,7 @@ export function ChatHeader({
                 data-tooltip={t('chat.search.openTooltip', { defaultValue: 'Search in conversation' })}
                 aria-label={t('chat.search.openTooltip', { defaultValue: 'Search in conversation' })}
               >
-                <span className="codicon codicon-search" />
+                <CodiconSvg name="search" className="codicon codicon-search" />
               </button>
             )}
 
@@ -116,7 +152,7 @@ export function ChatHeader({
               data-tooltip={t('common.history', { defaultValue: 'History' })}
               aria-label={t('common.history', { defaultValue: 'History' })}
             >
-              <span className="codicon codicon-history" />
+              <CodiconSvg name="history" className="codicon codicon-history" />
             </button>
 
             <button
@@ -125,7 +161,7 @@ export function ChatHeader({
               data-tooltip={t('common.settings', { defaultValue: 'Settings' })}
               aria-label={t('common.settings', { defaultValue: 'Settings' })}
             >
-              <span className="codicon codicon-settings-gear" />
+              <CodiconSvg name="settings-gear" className="codicon codicon-settings-gear" />
             </button>
           </>
         )}

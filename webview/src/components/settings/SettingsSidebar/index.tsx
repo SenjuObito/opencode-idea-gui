@@ -11,16 +11,13 @@ interface SidebarItem {
 
 const sidebarItems: SidebarItem[] = [
   { key: 'basic', icon: 'codicon-settings-gear', labelKey: 'settings.basic.title' },
-  { key: 'providers', icon: 'codicon-vm-connect', labelKey: 'settings.providers' },
-  // 命令（提示词）暂时下线：入口先隐藏，PromptSection 与 i18n 文案保留，
-  // 重新放开只需恢复本行。
-  // { key: 'prompts', icon: 'codicon-notebook', labelKey: 'settings.prompts' },
-  { key: 'usage', icon: 'codicon-graph', labelKey: 'settings.usage' },
-  { key: 'mcp', icon: 'codicon-server', labelKey: 'settings.mcp' },
+  { key: 'providers', icon: 'codicon-terminal', labelKey: 'settings.providers.title' },
+  { key: 'usage', icon: 'codicon-graph', labelKey: 'settings.usage.title' },
+  { key: 'mcp', icon: 'codicon-server', labelKey: 'settings.mcp.title' },
   // { key: 'agents', icon: 'codicon-robot', labelKey: 'settings.agents' },
-  { key: 'skills', icon: 'codicon-book', labelKey: 'settings.skills' },
+  { key: 'skills', icon: 'codicon-book', labelKey: 'settings.skills.title' },
   { key: 'other', icon: 'codicon-ellipsis', labelKey: 'settings.other.title' },
-  { key: 'community', icon: 'codicon-feedback', labelKey: 'settings.community' },
+  { key: 'community', icon: 'codicon-heart', labelKey: 'settings.community.title' },
 ];
 
 interface SettingsSidebarProps {
@@ -33,34 +30,39 @@ interface SettingsSidebarProps {
 const SettingsSidebar = ({
   currentTab,
   onTabChange,
+  isCollapsed = false,
+  onToggleCollapse,
 }: SettingsSidebarProps) => {
   const { t } = useTranslation();
 
   return (
-    <div className={styles.sidebar}>
+    <div className={`${styles.sidebar} ${styles.iconRail} ${isCollapsed ? styles.collapsed : ''}`}>
       <div className={styles.sidebarItems}>
         {sidebarItems.map((item) => {
           const label = t(item.labelKey);
           return (
-            <div
+            <button
               key={item.key}
+              type="button"
               className={`${styles.sidebarItem} ${currentTab === item.key ? styles.active : ''}`}
               onClick={() => onTabChange(item.key)}
-              title={label}
               aria-label={label}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onTabChange(item.key);
-                }
-              }}
+              data-tooltip={label}
             >
               <span className={`codicon ${item.icon}`} />
-            </div>
+              <span className={styles.sidebarTooltip} role="tooltip">{label}</span>
+            </button>
           );
         })}
+      </div>
+
+      {/* Collapse toggle button */}
+      <div
+        className={styles.sidebarToggle}
+        onClick={onToggleCollapse}
+        data-tooltip={isCollapsed ? t('settings.sidebar.expand') : t('settings.sidebar.collapse')}
+      >
+        <span className={`codicon ${isCollapsed ? 'codicon-chevron-right' : 'codicon-chevron-left'}`} />
       </div>
     </div>
   );

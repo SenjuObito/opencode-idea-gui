@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { getFileIcon } from '../../utils/fileIcons';
 import { TokenIndicator } from './TokenIndicator';
 
-const HIDDEN_INPUT_STYLE: React.CSSProperties = { display: 'none' };
 const CURSOR_DEFAULT_STYLE: React.CSSProperties = { cursor: 'default' };
 const FILE_ICON_STYLE: React.CSSProperties = {
   marginRight: 4,
@@ -45,15 +44,14 @@ export const ContextBar: React.FC<ContextBarProps> = memo(({
   maxTokens,
   showUsage = true,
   onClearFile,
-  onAddAttachment,
-  statusPanelExpanded = true,
-  onToggleStatusPanel,
+  onAddAttachment: _onAddAttachment,
+  statusPanelExpanded: _statusPanelExpanded = true,
+  onToggleStatusPanel: _onToggleStatusPanel,
   autoOpenFileEnabled = false,
   onRequestEnableFileContext,
   onCompactClick,
 }) => {
   const { t } = useTranslation();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [showEnablePopover, setShowEnablePopover] = useState(false);
 
@@ -84,19 +82,6 @@ export const ContextBar: React.FC<ContextBarProps> = memo(({
       document.removeEventListener('keydown', handleEscape);
     };
   }, [showEnablePopover]);
-
-  const handleAttachClick = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    fileInputRef.current?.click();
-  }, []);
-
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      onAddAttachment?.(e.target.files);
-    }
-    e.target.value = '';
-  }, [onAddAttachment]);
 
   const handlePlaceholderClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -134,49 +119,8 @@ export const ContextBar: React.FC<ContextBarProps> = memo(({
   ) : '';
 
   return (
-    <div className="context-bar">
-      {/* Tool Icons Group */}
-      <div className="context-tools">
-        <div
-          className="context-tool-btn"
-          onClick={handleAttachClick}
-          title="Add attachment"
-        >
-          <span className="codicon codicon-attach" />
-        </div>
-
-        {/* Token Indicator */}
-        {showUsage && (
-          <div 
-            className="context-token-indicator"
-            onClick={onCompactClick}
-            style={{ cursor: 'pointer' }}
-            title={t('chat.compactTooltip')}
-          >
-            <TokenIndicator
-              percentage={percentage}
-              usedTokens={usedTokens}
-              maxTokens={maxTokens}
-              size={14}
-            />
-          </div>
-        )}
-        
-        {/* Hidden file input */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          className="hidden-file-input"
-          onChange={handleFileChange}
-          style={HIDDEN_INPUT_STYLE}
-        />
-        
-        <div className="context-tool-divider" />
-      </div>
-
-
-      {/* Active Context Chip or Empty Placeholder */}
+    <div className="context-bar context-bar--minimal">
+      {/* Left: Active Context Chip or Empty Placeholder */}
       {displayText ? (
         <div
           className="context-item has-tooltip"
@@ -194,20 +138,30 @@ export const ContextBar: React.FC<ContextBarProps> = memo(({
             <span dir="ltr">{displayText}</span>
           </span>
           <span
-            className="codicon codicon-close context-close"
+            className="context-close"
             onClick={onClearFile}
-            title="Remove file context"
-          />
+            data-tooltip="Remove file context"
+            aria-label="Remove file context"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </span>
         </div>
       ) : !autoOpenFileEnabled && (
         <div className="context-file-placeholder-wrapper" ref={popoverRef}>
           <button
             className="context-file-placeholder"
             onClick={handlePlaceholderClick}
-            title={t('fileContext.placeholder')}
+            data-tooltip={t('fileContext.placeholder')}
+            aria-label={t('fileContext.placeholder')}
             type="button"
           >
-            <span className="codicon codicon-file" />
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+            </svg>
             <span className="placeholder-text">{t('fileContext.placeholder')}</span>
           </button>
 
@@ -234,19 +188,24 @@ export const ContextBar: React.FC<ContextBarProps> = memo(({
         </div>
       )}
 
-      {/* Right side tools - StatusPanel toggle and Rewind button */}
+      {/* Right side: Token Indicator only (attach button lives in bottom-right toolbar) */}
       <div className="context-tools-right">
-        {/* StatusPanel expand/collapse toggle - always visible */}
-        {onToggleStatusPanel && (
-          <button
-            className={`context-tool-btn status-panel-toggle has-tooltip ${statusPanelExpanded ? 'expanded' : 'collapsed'}`}
-            onClick={onToggleStatusPanel}
-            data-tooltip={statusPanelExpanded ? t('statusPanel.collapse') : t('statusPanel.expand')}
+        {showUsage && (
+          <div
+            className="context-token-indicator"
+            onClick={onCompactClick}
+            style={{ cursor: 'pointer' }}
+            data-tooltip={t('chat.compactTooltip')}
+            aria-label={t('chat.compactTooltip')}
           >
-            <span className={`codicon ${statusPanelExpanded ? 'codicon-chevron-down' : 'codicon-layers'}`} />
-          </button>
+            <TokenIndicator
+              percentage={percentage}
+              usedTokens={usedTokens}
+              maxTokens={maxTokens}
+              size={14}
+            />
+          </div>
         )}
-
       </div>
     </div>
   );

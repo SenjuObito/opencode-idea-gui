@@ -24,7 +24,10 @@
     "info": "Información",
     "seconds": "s",
     "minutes": "m",
-    "optional": "Optional"
+    "optional": "Optional",
+    "retry": "Recargar",
+    "pendingApproval": "Pendiente de acción",
+    "moreSessions": "Más sesiones"
   },
   "chat": {
     "renameSession": "Renombrar",
@@ -181,7 +184,25 @@
     "filesEmpty": "No se encontraron archivos coincidentes",
     "openSourceBanner": "Este proyecto garantiza ser 100% de código abierto y gratuito (cuidado con los proyectos pirateados)",
     "openSourceBannerStar": "Star",
-    "openSourceBannerStarAria": "Abrir el repositorio en GitHub y dar una estrella"
+    "openSourceBannerStarAria": "Abrir el repositorio en GitHub y dar una estrella",
+    "renderError": "Error al renderizar el mensaje",
+    "forkSession": "Bifurcar sesión",
+    "exportMarkdown": "Exportar a Markdown",
+    "closeOtherTabs": "Cerrar otras pestañas",
+    "closeTabsToRight": "Cerrar pestañas a la derecha",
+    "closeTabsToLeft": "Cerrar pestañas a la izquierda",
+    "closeAllTabs": "Cerrar todas las pestañas",
+    "tabBusy": "Generando",
+    "tabWaiting": "Acción requerida",
+    "sendFailedNoTab": "Error al enviar: no hay pestaña activa",
+    "sessionRail": {
+      "title": "Sesiones",
+      "filterPlaceholder": "Filtrar sesiones…",
+      "empty": "Sin sesiones coincidentes",
+      "expand": "Expandir panel",
+      "collapse": "Contraer panel",
+      "running": "En ejecución"
+    }
   },
   "settings": {
     "title": "Configuración",
@@ -390,6 +411,14 @@
         "label": "Ruta de OpenCode",
         "placeholder": "p. ej. /usr/local/bin/opencode — dejar vacío para autodetección",
         "hint": "Binario de opencode personalizado y opcional, usado para iniciar el servicio de opencode. Déjelo vacío para buscar en PATH y en las ubicaciones de instalación predeterminadas (~/.opencode/bin). Surte efecto cuando el daemon se reinicia al guardar."
+      },
+      "sessionLayout": {
+        "label": "Diseño de sesiones",
+        "description": "Elige cómo mostrar y cambiar sesiones (panel vertical solo en la vista de chat)",
+        "default": "Predeterminado",
+        "defaultDesc": "Pestañas horizontales arriba con expansión al pasar el cursor",
+        "vertical": "Vertical",
+        "verticalDesc": "Panel lateral plegable a la izquierda en la vista de chat"
       }
     },
     "providers": "Gestión de proveedores",
@@ -713,7 +742,11 @@
       "summary": "{{installed}} / {{total}} instaladas",
       "moreComingSoon": "Pronto más compatibilidad",
       "copyPath": "Copiar ruta"
-    }
+    },
+    "contactTitle": "Contacto",
+    "contactDesc": "Sigue o contacta al autor en las siguientes plataformas",
+    "contactDouyin": "Douyin",
+    "contactXiaohongshu": "Xiaohongshu"
   },
   "history": {
     "title": "Historial de sesiones",
@@ -775,7 +808,11 @@
       "claude-vscode": "Esta sesión fue creada por la extensión de VS Code y no se muestra en CLI por defecto. Haz clic en 'Convertir a CLI' para que aparezca en la lista /resume del CLI del terminal",
       "remote": "Esta sesión fue creada por una instancia remota de OpenCode",
       "sdk": "This session was created by the OpenCode plugin via the SDK."
-    }
+    },
+    "convertSuccess": "Sesión convertida para ser reconocida por CLI",
+    "convertFailed": "Error en la conversión",
+    "retry": "Reintentar",
+    "loadTimeout": "Tiempo de carga de historial agotado"
   },
   "permission": {
     "dialogTitle": "Solicitud de permiso",
@@ -800,7 +837,8 @@
     "approvedStatus": "Permitido",
     "approvedAlwaysStatus": "Siempre permitido",
     "deniedStatus": "Denegado",
-    "timeoutWarning": "Por favor responde pronto, el diálogo se cerrará en {{seconds}} segundos"
+    "timeoutWarning": "Por favor responde pronto, el diálogo se cerrará en {{seconds}} segundos",
+    "timedOut": "La solicitud expiró; la sesión se detuvo"
   },
   "askUserQuestion": {
     "title": "OpenCode tiene algunas preguntas para ti",

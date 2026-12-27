@@ -1,3 +1,4 @@
+import { CodiconSvg } from './CodiconSvg';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useDialogResize} from '../hooks/useDialogResize';
 import {isEditableEventTarget} from '../utils/isEditableEventTarget';
@@ -215,7 +216,7 @@ export const AskUserQuestionDialog: React.FC<AskUserQuestionDialogProps> = ({
         <div
           className="ask-user-question-dialog-minimized"
           onClick={() => setIsMinimized(false)}
-          title={t('chat.expand', '展开')}
+          data-tooltip={t('chat.expand', '展开')}
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
@@ -226,7 +227,7 @@ export const AskUserQuestionDialog: React.FC<AskUserQuestionDialogProps> = ({
           }}
         >
           <div className="minimized-header">
-            <span className="codicon codicon-question minimized-icon" />
+            <CodiconSvg name="question" className="codicon codicon-question minimized-icon" />
             <span className="minimized-title">{questionSummary}</span>
             {normalizedQuestions.length > 1 && (
               <span className="minimized-progress">
@@ -236,16 +237,16 @@ export const AskUserQuestionDialog: React.FC<AskUserQuestionDialogProps> = ({
           </div>
           <div className="minimized-actions" onClick={(e) => e.stopPropagation()}>
             <span className={`countdown-timer ${isTimeWarning ? 'warning' : ''}`}>
-              <span className="codicon codicon-clock" />
+              <CodiconSvg name="clock" className="codicon codicon-clock" />
               <span className="countdown-time">{formatCountdown(remainingSeconds)}</span>
             </span>
             <button
               className="ask-user-question-expand-btn"
               onClick={() => setIsMinimized(false)}
-              title={t('chat.expand', '展开')}
+              data-tooltip={t('chat.expand', '展开')}
               aria-label={t('chat.expand', '展开')}
             >
-              <span className="codicon codicon-chevron-up" />
+              <CodiconSvg name="chevron-up" className="codicon codicon-chevron-up" />
             </button>
           </div>
         </div>
@@ -266,7 +267,7 @@ export const AskUserQuestionDialog: React.FC<AskUserQuestionDialogProps> = ({
           className="ask-user-question-dialog-resize-handle"
           onPointerDown={handleResizeStart}
           onDoubleClick={resetDialogHeight}
-          title={t('chat.doubleClickResetHeight', '双击恢复自适应高度')}
+          data-tooltip={t('chat.doubleClickResetHeight', '双击恢复自适应高度')}
         />
 
         <div className="ask-user-question-dialog-header">
@@ -275,16 +276,16 @@ export const AskUserQuestionDialog: React.FC<AskUserQuestionDialogProps> = ({
           </h3>
           <div className="ask-user-question-dialog-header-actions">
             <span className={`countdown-timer ${isTimeWarning ? 'warning' : ''}`}>
-              <span className="codicon codicon-clock" />
+              <CodiconSvg name="clock" className="codicon codicon-clock" />
               <span className="countdown-time">{formatCountdown(remainingSeconds)}</span>
             </span>
             <button
               className="ask-user-question-collapse-btn"
               onClick={() => setIsMinimized(true)}
-              title={t('chat.collapse', '最小化')}
+              data-tooltip={t('chat.collapse', '最小化')}
               aria-label={t('chat.collapse', '最小化')}
             >
-              <span className="codicon codicon-chevron-down" />
+              <CodiconSvg name="chevron-down" className="codicon codicon-chevron-down" />
             </button>
           </div>
         </div>

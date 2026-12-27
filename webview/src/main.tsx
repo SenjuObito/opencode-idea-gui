@@ -507,6 +507,9 @@ ReactDOM.createRoot(document.getElementById('app') as HTMLElement).render(
   </ErrorBoundary>,
 );
 
+// #boot-splash 不再在首帧两帧 rAF 后立即撤掉，而是由 App.tsx 依据
+// 真实的 `daemonStatusLoaded` 状态（OpenCode 服务就绪或返回终态）平滑淡出。
+
 // Once the bridge is available, initialize slash commands
 waitForBridge(() => {
   debugLog('[Main] Bridge ready, setting up slash commands');

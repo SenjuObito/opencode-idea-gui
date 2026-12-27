@@ -24,7 +24,10 @@
     "info": "जानकारी",
     "seconds": "से",
     "minutes": "मि",
-    "optional": "Optional"
+    "optional": "Optional",
+    "retry": "पुनः लोड करें",
+    "pendingApproval": "कार्रवाई की प्रतीक्षा",
+    "moreSessions": "अधिक सत्र"
   },
   "chat": {
     "renameSession": "नाम बदलें",
@@ -181,7 +184,25 @@
     "filesEmpty": "कोई मेल खाती फ़ाइल नहीं मिली",
     "openSourceBanner": "यह प्रोजेक्ट 100% ओपन सोर्स और मुफ़्त है (नकली प्रोजेक्ट से सावधान रहें)",
     "openSourceBannerStar": "Star",
-    "openSourceBannerStarAria": "GitHub पर रिपॉजिटरी खोलें और स्टार करें"
+    "openSourceBannerStarAria": "GitHub पर रिपॉजिटरी खोलें और स्टार करें",
+    "renderError": "संदेश प्रतिदर्शन में त्रुटि",
+    "forkSession": "सत्र कांटा",
+    "exportMarkdown": "Markdown के रूप में निर्यात करें",
+    "closeOtherTabs": "अन्य टैब बंद करें",
+    "closeTabsToRight": "दाईं ओर के टैब बंद करें",
+    "closeTabsToLeft": "बाईं ओर के टैब बंद करें",
+    "closeAllTabs": "सभी टैब बंद करें",
+    "tabBusy": "उत्पन्न हो रहा है",
+    "tabWaiting": "कार्रवाई आवश्यक",
+    "sendFailedNoTab": "भेजना विफल: कोई टैब नहीं मिला",
+    "sessionRail": {
+      "title": "सत्र",
+      "filterPlaceholder": "सत्र फ़िल्टर करें…",
+      "empty": "कोई मिलता सत्र नहीं",
+      "expand": "पैनल खोलें",
+      "collapse": "पैनल बंद करें",
+      "running": "चल रहा है"
+    }
   },
   "settings": {
     "title": "सेटिंग्स",
@@ -390,6 +411,14 @@
         "label": "OpenCode पथ",
         "placeholder": "जैसे /usr/local/bin/opencode — खाली छोड़ें तो स्वतः पहचान",
         "hint": "वैकल्पिक कस्टम opencode बाइनरी, जो opencode सेवा शुरू करने के लिए उपयोग होती है। खाली छोड़ने पर PATH और डिफ़ॉल्ट इंस्टॉल स्थान (~/.opencode/bin) में खोजा जाएगा। सहेजने पर डेमन पुनः आरंभ होने के बाद लागू होगा।"
+      },
+      "sessionLayout": {
+        "label": "सत्र प्रबंधन",
+        "description": "एकाधिक सत्रों का लेआउट चुनें (वर्टिकल पैनल केवल चैट दृश्य में)",
+        "default": "डिफ़ॉल्ट",
+        "defaultDesc": "शीर्ष पर क्षैतिज टैब, होवर करने पर पूरा शीर्षक दिखता है",
+        "vertical": "वर्टिकल",
+        "verticalDesc": "चैट दृश्य में बाईं ओर फोल्ड होने वाला सत्र पैनल"
       }
     },
     "providers": "प्रदाता प्रबंधन",
@@ -713,7 +742,11 @@
       "summary": "{{installed}} / {{total}} स्थापित",
       "moreComingSoon": "जल्द और समर्थन",
       "copyPath": "पथ कॉपी करें"
-    }
+    },
+    "contactTitle": "संपर्क",
+    "contactDesc": "नीचे दिए गए प्लेटफ़ॉर्म पर फ़ॉलो या संपर्क करें",
+    "contactDouyin": "Douyin",
+    "contactXiaohongshu": "Xiaohongshu"
   },
   "history": {
     "title": "इतिहास सत्र",
@@ -775,7 +808,11 @@
       "claude-vscode": "यह सत्र VS Code एक्सटेंशन द्वारा बनाया गया था और CLI में डिफ़ॉल्ट रूप से नहीं दिखाया गया है। टर्मिनल CLI की /resume सूची में इसे दिखाने के लिए 'CLI में कनवर्ट करें' पर क्लिक करें",
       "remote": "यह सत्र OpenCode के रिमोट इंस्टेंस द्वारा बनाया गया था",
       "sdk": "This session was created by the OpenCode plugin via the SDK."
-    }
+    },
+    "convertSuccess": "सेशन CLI पहचान में बदल दिया गया",
+    "convertFailed": "रूपांतरण विफल",
+    "retry": "पुनः प्रयास करें",
+    "loadTimeout": "इतिहास लोड करने का समय समाप्त"
   },
   "permission": {
     "dialogTitle": "अनुमति अनुरोध",
@@ -800,7 +837,8 @@
     "approvedStatus": "अनुमति दी गई",
     "approvedAlwaysStatus": "हमेशा अनुमति",
     "deniedStatus": "अस्वीकृत",
-    "timeoutWarning": "कृपया जल्द उत्तर दें, डायलॉग {{seconds}} सेकंड में स्वचालित रूप से बंद हो जाएगा"
+    "timeoutWarning": "कृपया जल्द उत्तर दें, डायलॉग {{seconds}} सेकंड में स्वचालित रूप से बंद हो जाएगा",
+    "timedOut": "अनुरोध का समय समाप्त — सत्र रोक दिया गया"
   },
   "askUserQuestion": {
     "title": "OpenCode के आपसे कुछ सवाल हैं",
@@ -1506,7 +1544,7 @@
     "resolvingUsage": "Resolving runtime config…"
   },
   "fileContext": {
-    "placeholder": "File Context",
+    "placeholder": "फ़ाइल संदर्भ",
     "enableTitle": "Enable File Context?",
     "enableDescription": "When enabled, the currently opened file path in the editor will be sent to AI. Note: only the file path is transmitted, not the file content.",
     "enable": "Enable",

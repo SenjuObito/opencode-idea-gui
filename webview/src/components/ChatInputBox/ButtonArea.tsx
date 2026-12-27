@@ -26,8 +26,10 @@ export const ButtonArea = ({
   onModelSelect,
   onReasoningChange,
   onAddModel,
+  onAddAttachment,
 }: ButtonAreaProps) => {
   const { t } = useTranslation();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { cliModels, cliModelsLoading, cliModelsError, cliDefaultModel, cliCatalogHasEntries, refreshCliModels } = useCliModels(currentProvider);
 
   const availableModels = useMemo(() => {
@@ -157,6 +159,19 @@ export const ButtonArea = ({
     onReasoningChange?.(effort);
   }, [onReasoningChange]);
 
+  const handleAttachClick = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    fileInputRef.current?.click();
+  }, []);
+
+  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      onAddAttachment?.(e.target.files);
+    }
+    e.target.value = '';
+  }, [onAddAttachment]);
+
   // Collapse selector labels for every CLI when left cluster is about to hit the send cluster (10px).
   const buttonAreaRef = useRef<HTMLDivElement>(null);
   const buttonAreaLeftRef = useRef<HTMLDivElement>(null);
@@ -204,27 +219,51 @@ export const ButtonArea = ({
         />
       </div>
 
-      {/* Right side: tool buttons */}
+      {/* Right side: attach + send/stop button */}
       <div ref={buttonAreaRightRef} className="button-area-right">
-        <div className="button-divider" />
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="attach-input"
+          onChange={handleFileChange}
+        />
+        <button
+          type="button"
+          className="attach-button"
+          onClick={handleAttachClick}
+          data-tooltip={t('chat.addAttachment', { defaultValue: 'Add attachment' })}
+          aria-label={t('chat.addAttachment', { defaultValue: 'Add attachment' })}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+          </svg>
+        </button>
 
         {/* Send/Stop button */}
         {isLoading ? (
           <button
             className="submit-button stop-button"
             onClick={handleStopClick}
-            title={t('chat.stopGeneration')}
+            data-tooltip={t('chat.stopGeneration')}
+            aria-label={t('chat.stopGeneration')}
           >
-            <span className="codicon codicon-debug-stop" />
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="3" />
+            </svg>
           </button>
         ) : (
           <button
             className="submit-button"
             onClick={handleSubmitClick}
             disabled={disabled || !hasInputContent}
-            title={t('chat.sendMessageEnter')}
+            data-tooltip={t('chat.sendMessageEnter')}
+            aria-label={t('chat.sendMessageEnter')}
           >
-            <span className="codicon codicon-send" />
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="22" y1="2" x2="11" y2="13" />
+              <polygon points="22 2 15 22 11 13 2 9 22 2" />
+            </svg>
           </button>
         )}
       </div>

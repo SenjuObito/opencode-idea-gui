@@ -756,6 +756,7 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
           alwaysThinkingEnabled={alwaysThinkingEnabled}
           onToggleThinking={onToggleThinking}
           onAddModel={onOpenModelSettings}
+          onAddAttachment={handleAddAttachment}
           fileCompletion={fileCompletion}
           commandCompletion={commandCompletion}
           dollarCommandCompletion={dollarCommandCompletion}

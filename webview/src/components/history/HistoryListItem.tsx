@@ -3,16 +3,8 @@ import type { TFunction } from 'i18next';
 import type { HistorySessionSummary } from '../../types';
 import { extractCommandMessageContent } from '../../utils/messageUtils';
 import { sanitizeUserText } from '../../utils/sanitizeUserText';
-import { ProviderModelIcon } from '../shared/ProviderModelIcon';
 
 // Module-level style constants (avoid breaking memoization)
-const PROVIDER_BADGE_STYLE: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  marginRight: '8px',
-  verticalAlign: 'middle',
-};
-
 const HIGHLIGHT_MARK_STYLE: React.CSSProperties = {
   backgroundColor: '#ffd700',
   color: '#000',
@@ -184,145 +176,152 @@ export const HistoryListItem = memo(({
 
   const showEntrypointBadge = session.entrypoint && session.entrypoint !== 'cli' && session.entrypoint !== 'remote';
   const showExportButton = true;
+  const timeLabel = formatTimeAgo(session.lastTimestamp, t);
 
   return (
     <div
       className={`history-item ${isSelectionMode ? 'selection-mode' : ''} ${isSelected ? 'selected' : ''}`}
       onClick={handleRowClick}
     >
-      <div className="history-item-header">
-        {isSelectionMode && (
-          <label
-            className="history-selection-checkbox-wrapper"
+      {isSelectionMode && (
+        <label
+          className="history-selection-checkbox-wrapper"
+          onClick={stopPropagationHandler}
+          data-tooltip={t('history.selectSession')}
+        >
+          <input
+            type="checkbox"
+            className="history-selection-checkbox"
+            checked={isSelected}
+            onChange={handleCheckboxChange}
             onClick={stopPropagationHandler}
-            title={t('history.selectSession')}
-          >
-            <input
-              type="checkbox"
-              className="history-selection-checkbox"
-              checked={isSelected}
-              onChange={handleCheckboxChange}
-              onClick={stopPropagationHandler}
-              aria-label={t('history.selectSessionWithTitle', { title: extractCommandMessageContent(sanitizeUserText(session.title)) })}
-            />
-          </label>
-        )}
-        <div className="history-item-title">
-          {/* Provider Logo */}
-          {session.provider && (
-            <span
-              className="history-provider-badge"
-              style={PROVIDER_BADGE_STYLE}
-              title={session.provider === 'claude' ? 'Claude' : 'Codex'}
-            >
-              <ProviderModelIcon providerId={session.provider} size={20} colored />
-            </span>
-          )}
-          {isEditing ? (
-            <div className="history-title-edit-mode" onClick={stopPropagationHandler}>
-              <input
-                type="text"
-                className="history-title-input"
-                value={editingTitle}
-                onChange={handleEditChange}
-                maxLength={50}
-                autoFocus
-                onKeyDown={handleEditKeyDown}
-              />
-              <button
-                className="history-title-save-btn"
-                onClick={handleEditSave}
-                title={t('history.saveTitleButton')}
-              >
-                <span className="codicon codicon-check"></span>
-              </button>
-              <button
-                className="history-title-cancel-btn"
-                onClick={handleEditCancel}
-                title={t('history.cancelEditButton')}
-              >
-                <span className="codicon codicon-close"></span>
-              </button>
-            </div>
-          ) : (
-            highlightText(extractCommandMessageContent(sanitizeUserText(session.title)), searchQuery)
-          )}
-        </div>
-        <div className="history-item-time">{formatTimeAgo(session.lastTimestamp, t)}</div>
-        {!isEditing && !isSelectionMode && (
-          <div className={`history-action-buttons ${session.isFavorited ? 'has-favorite' : ''}`}>
-            <button
-              className="history-edit-btn"
-              onClick={handleEditStart}
-              title={t('history.editTitle')}
-              aria-label={t('history.editTitle')}
-            >
-              <span className="codicon codicon-edit"></span>
-            </button>
-            {showExportButton && (
-              <button
-                className="history-export-btn"
-                onClick={handleExport}
-                title={t('history.exportSession')}
-                aria-label={t('history.exportSession')}
-              >
-                <span className="codicon codicon-arrow-down"></span>
-              </button>
+            aria-label={t('history.selectSessionWithTitle', { title: extractCommandMessageContent(sanitizeUserText(session.title)) })}
+          />
+        </label>
+      )}
+
+      <div className="history-item-content">
+        <div className="history-item-header">
+          <div className="history-item-title">
+            {isEditing ? (
+              <div className="history-title-edit-mode" onClick={stopPropagationHandler}>
+                <input
+                  type="text"
+                  className="history-title-input"
+                  value={editingTitle}
+                  onChange={handleEditChange}
+                  maxLength={50}
+                  autoFocus
+                  onKeyDown={handleEditKeyDown}
+                />
+                <button
+                  className="history-title-save-btn"
+                  onClick={handleEditSave}
+                  data-tooltip={t('history.saveTitleButton')}
+                >
+                  <span className="codicon codicon-check"></span>
+                </button>
+                <button
+                  className="history-title-cancel-btn"
+                  onClick={handleEditCancel}
+                  data-tooltip={t('history.cancelEditButton')}
+                >
+                  <span className="codicon codicon-close"></span>
+                </button>
+              </div>
+            ) : (
+              highlightText(extractCommandMessageContent(sanitizeUserText(session.title)), searchQuery)
             )}
-            <button
-              className="history-delete-btn"
-              onClick={handleDelete}
-              title={t('history.deleteSession')}
-              aria-label={t('history.deleteSession')}
-            >
-              <span className="codicon codicon-trash"></span>
-            </button>
-            <button
-              className={`history-favorite-btn ${session.isFavorited ? 'favorited' : ''}`}
-              onClick={handleFavorite}
-              title={session.isFavorited ? t('history.unfavoriteSession') : t('history.favoriteSession')}
-              aria-label={session.isFavorited ? t('history.unfavoriteSession') : t('history.favoriteSession')}
-            >
-              <span className={session.isFavorited ? 'codicon codicon-star-full' : 'codicon codicon-star-empty'}></span>
-            </button>
           </div>
-        )}
-      </div>
-      <div className="history-item-meta">
-        {showEntrypointBadge && (
-          <>
-            <span
-              className={`history-entrypoint-badge history-entrypoint-${session.entrypoint}`}
-              title={t(`history.entrypointTooltip.${session.entrypoint}`, { defaultValue: session.entrypoint })}
-            >
-              <span className={`codicon ${
-                session.entrypoint === 'sdk-cli' ? 'codicon-symbol-namespace' :
-                session.entrypoint === 'claude-vscode' ? 'codicon-extensions' :
-                session.entrypoint === 'sdk' ? 'codicon-symbol-method' :
-                'codicon-debug-alt'
-              }`}></span>
-              {t(`history.entrypointLabel.${session.entrypoint}`, { defaultValue: session.entrypoint })}
-            </span>
-            <span className="history-meta-dot">•</span>
-          </>
-        )}
-        <div className="history-session-id-container">
-          <span
-            className="history-session-id"
-            title={session.sessionId}
-          >
+        </div>
+
+        <div className="history-item-meta">
+          {showEntrypointBadge && (
+            <>
+              <span
+                className={`history-entrypoint-badge history-entrypoint-${session.entrypoint}`}
+                data-tooltip={t(`history.entrypointTooltip.${session.entrypoint}`, { defaultValue: session.entrypoint })}
+              >
+                <span className={`codicon ${
+                  session.entrypoint === 'sdk-cli' ? 'codicon-symbol-namespace' :
+                  session.entrypoint === 'claude-vscode' ? 'codicon-extensions' :
+                  session.entrypoint === 'sdk' ? 'codicon-symbol-method' :
+                  'codicon-debug-alt'
+                }`}></span>
+                {t(`history.entrypointLabel.${session.entrypoint}`, { defaultValue: session.entrypoint })}
+              </span>
+              <span className="history-meta-dot" aria-hidden="true" />
+            </>
+          )}
+          {typeof session.messageCount === 'number' && session.messageCount > 0 && (
+            <>
+              <span>{t('history.messageCount', { count: session.messageCount, defaultValue: `${session.messageCount} 条` })}</span>
+              <span className="history-meta-dot" aria-hidden="true" />
+            </>
+          )}
+          <span className="history-session-id" data-tooltip={session.sessionId}>
             {session.sessionId.slice(0, 8)}
           </span>
+          {timeLabel && (
+            <>
+              <span className="history-meta-dot" aria-hidden="true" />
+              <span className="history-item-time">{timeLabel}</span>
+            </>
+          )}
+          {session.model && (
+            <span className="history-model-chip" data-tooltip={session.model}>
+              {session.model}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {!isEditing && !isSelectionMode && (
+        <div className={`history-action-buttons ${session.isFavorited ? 'has-favorite' : ''}`}>
+          <button
+            className={`history-favorite-btn ${session.isFavorited ? 'favorited' : ''}`}
+            onClick={handleFavorite}
+            data-tooltip={session.isFavorited ? t('history.unfavoriteSession') : t('history.favoriteSession')}
+            aria-label={session.isFavorited ? t('history.unfavoriteSession') : t('history.favoriteSession')}
+          >
+            <span className={session.isFavorited ? 'codicon codicon-star-full' : 'codicon codicon-star-empty'}></span>
+          </button>
+          <button
+            className="history-edit-btn"
+            onClick={handleEditStart}
+            data-tooltip={t('history.editTitle')}
+            aria-label={t('history.editTitle')}
+          >
+            <span className="codicon codicon-edit"></span>
+          </button>
           <button
             className={`history-copy-id-btn ${isCopied ? 'copied' : ''} ${isCopyFailed ? 'failed' : ''}`}
             onClick={handleCopy}
-            title={isCopied ? t('history.sessionIdCopied') : isCopyFailed ? t('history.copyFailed') : t('history.copySessionId')}
+            data-tooltip={isCopied ? t('history.sessionIdCopied') : isCopyFailed ? t('history.copyFailed') : t('history.copySessionId')}
             aria-label={t('history.copySessionId')}
           >
             <span className={`codicon ${isCopied ? 'codicon-check' : isCopyFailed ? 'codicon-error' : 'codicon-copy'}`}></span>
           </button>
+          {showExportButton && (
+            <button
+              className="history-export-btn"
+              onClick={handleExport}
+              data-tooltip={t('history.exportSession')}
+              aria-label={t('history.exportSession')}
+            >
+              <span className="codicon codicon-arrow-down"></span>
+            </button>
+          )}
+          <button
+            className="history-delete-btn"
+            onClick={handleDelete}
+            data-tooltip={t('history.deleteSession')}
+            aria-label={t('history.deleteSession')}
+          >
+            <span className="codicon codicon-trash"></span>
+          </button>
         </div>
-      </div>
+      )}
     </div>
   );
 });

@@ -6,6 +6,11 @@ build/
 
 local.properties
 
+# 本地环境变量（可能含密钥，不入库）
+.env
+.env.*
+!.env.example
+
 ### IntelliJ IDEA ###
 .idea/modules.xml
 .idea/jarRepositories.xml

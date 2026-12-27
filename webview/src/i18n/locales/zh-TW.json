@@ -26,7 +26,9 @@
     "minutes": "分",
     "optional": "Optional",
     "pendingApproval": "等待使用者操作",
-    "recommended": "推薦"
+    "recommended": "推薦",
+    "retry": "重新載入",
+    "moreSessions": "更多會話"
   },
   "chat": {
     "renameSession": "重新命名",
@@ -188,7 +190,21 @@
     "filesEmpty": "未找到符合的檔案",
     "openSourceBanner": "本專案保證100%開源和免費（謹防盜版項目）",
     "openSourceBannerStar": "點個 Star",
-    "openSourceBannerStarAria": "前往 GitHub 點 Star"
+    "openSourceBannerStarAria": "前往 GitHub 點 Star",
+    "renderError": "訊息渲染發生異常",
+    "forkSession": "Fork 會話",
+    "exportMarkdown": "匯出為 Markdown",
+    "tabBusy": "正在生成",
+    "tabWaiting": "有請求等待處理",
+    "sendFailedNoTab": "發送失敗：找不到目前分頁",
+    "sessionRail": {
+      "title": "工作階段",
+      "filterPlaceholder": "篩選工作階段…",
+      "empty": "沒有符合的工作階段",
+      "expand": "展開工作階段欄",
+      "collapse": "收起工作階段欄",
+      "running": "執行中"
+    }
   },
   "settings": {
     "title": "設定",
@@ -397,6 +413,14 @@
         "label": "OpenCode 路徑",
         "placeholder": "例如 /usr/local/bin/opencode — 留空則自動查找",
         "hint": "可選的自訂 opencode 二進位路徑，用於啟動 opencode 服務。留空則按 PATH 與預設安裝位置（~/.opencode/bin）自動探測。儲存後重啟守護程序生效。"
+      },
+      "sessionLayout": {
+        "label": "工作階段管理",
+        "description": "選擇多工作階段的顯示與切換方式（直版僅在主介面顯示左側抽屜）",
+        "default": "預設",
+        "defaultDesc": "頂部橫向多標籤氣泡，懸停展開完整標題，緊鄰溢位摺疊按鈕",
+        "vertical": "直版",
+        "verticalDesc": "主介面左側可摺疊工作階段欄，一鍵直達切換，窄螢幕自動抽屜"
       }
     },
     "providers": "供應商管理",
@@ -725,7 +749,11 @@
       "summary": "{{installed}} / {{total}} 已安裝",
       "moreComingSoon": "即將支援更多",
       "copyPath": "複製路徑"
-    }
+    },
+    "contactTitle": "聯絡方式",
+    "contactDesc": "歡迎透過以下平台追蹤或聯絡作者",
+    "contactDouyin": "抖音",
+    "contactXiaohongshu": "小紅書"
   },
   "history": {
     "title": "歷史會話",
@@ -790,7 +818,11 @@
       "claude-vscode": "此會話由 VS Code 插件創建，CLI 默認不顯示。點擊「轉為CLI」可使其出現在終端 CLI 的 /resume 列表中",
       "remote": "此會話由遠程 OpenCode 實例創建",
       "sdk": "This session was created by the OpenCode plugin via the SDK."
-    }
+    },
+    "convertSuccess": "會話已轉換為 CLI 可辨識",
+    "convertFailed": "轉換失敗",
+    "retry": "重試",
+    "loadTimeout": "載入歷史記錄逾時"
   },
   "permission": {
     "dialogTitle": "權限請求",
@@ -815,7 +847,8 @@
     "approvedStatus": "已允許",
     "approvedAlwaysStatus": "已總是允許",
     "deniedStatus": "已拒絕",
-    "timeoutWarning": "請儘快回答，卡片將在 {{seconds}} 秒後自動關閉"
+    "timeoutWarning": "請儘快回答，卡片將在 {{seconds}} 秒後自動關閉",
+    "timedOut": "請求逾時，已停止工作階段"
   },
   "askUserQuestion": {
     "title": "OpenCode 有一些問題想問你",

@@ -24,7 +24,10 @@
     "info": "情報",
     "seconds": "秒",
     "minutes": "分",
-    "optional": "Optional"
+    "optional": "Optional",
+    "retry": "再読み込み",
+    "pendingApproval": "確認待ち",
+    "moreSessions": "その他のセッション"
   },
   "chat": {
     "renameSession": "名前を変更",
@@ -181,7 +184,25 @@
     "filesEmpty": "一致するファイルが見つかりません",
     "openSourceBanner": "このプロジェクトは100%オープンソースかつ無料を保証します（海賊版プロジェクトにご注意ください）",
     "openSourceBannerStar": "Star",
-    "openSourceBannerStarAria": "GitHub でリポジトリを開いてスター"
+    "openSourceBannerStarAria": "GitHub でリポジトリを開いてスター",
+    "renderError": "メッセージの描画に失敗しました",
+    "forkSession": "セッションをフォーク",
+    "exportMarkdown": "Markdownとしてエクスポート",
+    "closeOtherTabs": "他のタブを閉じる",
+    "closeTabsToRight": "右側のタブを閉じる",
+    "closeTabsToLeft": "左側のタブを閉じる",
+    "closeAllTabs": "すべてのタブを閉じる",
+    "tabBusy": "生成中",
+    "tabWaiting": "対応が必要なリクエスト",
+    "sendFailedNoTab": "送信失敗：現在のタブが見つかりません",
+    "sessionRail": {
+      "title": "セッション",
+      "filterPlaceholder": "セッションを絞り込み…",
+      "empty": "一致するセッションがありません",
+      "expand": "セッション欄を展開",
+      "collapse": "セッション欄を折りたたむ",
+      "running": "実行中"
+    }
   },
   "settings": {
     "title": "設定",
@@ -390,6 +411,14 @@
         "label": "OpenCode パス",
         "placeholder": "例: /usr/local/bin/opencode — 空欄で自動検出",
         "hint": "opencode サービスの起動に使うカスタム opencode バイナリ（任意）。空欄の場合は PATH と既定のインストール先（~/.opencode/bin）を自動検索します。保存後にデーモンが再起動されて反映されます。"
+      },
+      "sessionLayout": {
+        "label": "セッション管理",
+        "description": "複数セッションの表示と切り替え方式を選択（縦版はチャット画面のみ左ドロワー表示）",
+        "default": "デフォルト",
+        "defaultDesc": "上部に横並びのタブを表示し、ホバーで全タイトルを展開",
+        "vertical": "縦版",
+        "verticalDesc": "チャット画面左側に折りたたみ可能なセッション一覧を表示"
       }
     },
     "providers": "プロバイダー管理",
@@ -718,7 +747,11 @@
       "summary": "{{installed}} / {{total}} インストール済み",
       "moreComingSoon": "今後さらに対応予定",
       "copyPath": "パスをコピー"
-    }
+    },
+    "contactTitle": "連絡先",
+    "contactDesc": "以下のプラットフォームでフォロー・連絡できます",
+    "contactDouyin": "Douyin",
+    "contactXiaohongshu": "Xiaohongshu"
   },
   "history": {
     "title": "履歴",
@@ -780,7 +813,11 @@
       "claude-vscode": "このセッションはVS Code拡張機能によって作成されており、CLIではデフォルトで表示されません。ターミナルCLIの/resumeリストに表示するには「CLIに変換」をクリックしてください",
       "remote": "このセッションはリモートのOpenCodeインスタンスによって作成されました",
       "sdk": "This session was created by the OpenCode plugin via the SDK."
-    }
+    },
+    "convertSuccess": "セッションをCLI認識可能に変換しました",
+    "convertFailed": "変換に失敗しました",
+    "retry": "再試行",
+    "loadTimeout": "履歴の読み込みがタイムアウトしました"
   },
   "permission": {
     "dialogTitle": "権限リクエスト",
@@ -805,7 +842,8 @@
     "approvedStatus": "許可済み",
     "approvedAlwaysStatus": "常に許可",
     "deniedStatus": "拒否",
-    "timeoutWarning": "お早めにご回答ください。ダイアログは {{seconds}} 秒後に自動的に閉じます"
+    "timeoutWarning": "お早めにご回答ください。ダイアログは {{seconds}} 秒後に自動的に閉じます",
+    "timedOut": "リクエストがタイムアウトしました（セッションを停止しました）"
   },
   "askUserQuestion": {
     "title": "OpenCodeからいくつか質問があります",

@@ -41,7 +41,15 @@ import type { HostEventEnvelope } from './utils/hostEventTypes';
 import type { ClaudeMessage } from './types';
 import { getRecommendedReasoningEffort, type Attachment, type ChatInputBoxHandle } from './components/ChatInputBox/types';
 import { ToastContainer } from './components/Toast';
-import { ChatHeader } from './components/ChatHeader';
+import { GlobalTooltip } from './components/GlobalTooltip';
+import { GlobalFloatingScrollbar } from './components/GlobalFloatingScrollbar';
+import { ChatHeader, SessionRail } from './components/ChatHeader';
+import {
+  getUiPreferences,
+  SESSION_LAYOUT_CHANGED_EVENT,
+  type SessionLayout,
+  type SessionLayoutChangedDetail,
+} from './utils/uiPreferences';
 import { ChatScreen } from './components/ChatScreen';
 import type { MessageListRevealHandle } from './components/ConversationSearch/types';
 import { useSubagentContextValues, useSetTaskEvents, useTaskEvents } from './contexts/SubagentContext';
@@ -117,6 +125,26 @@ const App = () => {
   // ── Permission dialog timeout (synced with backend config) ──
   const [permissionDialogTimeoutSeconds, setPermissionDialogTimeoutSeconds] = useState(DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS);
 
+  // ── Session management layout ('default' horizontal tabs vs 'vertical' left rail) ──
+  const [sessionLayout, setSessionLayout] = useState<SessionLayout>(() => getUiPreferences().sessionLayout);
+  const [sessionRailOpen, setSessionRailOpen] = useState<boolean>(() => (
+    typeof window !== 'undefined' ? window.innerWidth > 520 : true
+  ));
+
+  useEffect(() => {
+    const onLayoutChange = (event: Event) => {
+      const detail = (event as CustomEvent<SessionLayoutChangedDetail>).detail;
+      if (detail?.layout === 'default' || detail?.layout === 'vertical') {
+        setSessionLayout(detail.layout);
+        if (detail.layout === 'vertical' && typeof window !== 'undefined') {
+          setSessionRailOpen(window.innerWidth > 520);
+        }
+      }
+    };
+    window.addEventListener(SESSION_LAYOUT_CHANGED_EVENT, onLayoutChange);
+    return () => window.removeEventListener(SESSION_LAYOUT_CHANGED_EVENT, onLayoutChange);
+  }, []);
+
   // ── Local refs (don't trigger re-render, kept in App.tsx) ──
   const isFirstMountRef = useRef(true);
   const chatInputRef = useRef<ChatInputBoxHandle>(null);
@@ -191,6 +219,19 @@ const App = () => {
     handleSendShortcutChange,
     handleAutoOpenFileEnabledChange,
   } = useModelProviderState({ addToast, t, currentSessionId, currentSessionIdRef });
+
+  // ── Dismiss initial boot splash once daemon status resolves (ready or terminal failure) ──
+  useEffect(() => {
+    if (!daemonStatusLoaded) return;
+    const splash = document.getElementById('boot-splash');
+    if (!splash || splash.classList.contains('boot-fade-out')) return;
+    splash.classList.add('boot-fade-out');
+    // One-shot teardown: do not cancel on re-render/retry so the hidden splash
+    // and its inline rAF loop are guaranteed to be removed.
+    window.setTimeout(() => {
+      splash.remove();
+    }, 300);
+  }, [daemonStatusLoaded]);
 
   // ── Global drag event interception ──
   useEffect(() => {
@@ -1307,6 +1348,9 @@ const App = () => {
           setCurrentView('settings');
         }}
         onOpenSearch={() => setSearchOpen(true)}
+        sessionLayout={sessionLayout}
+        sessionRailOpen={sessionRailOpen}
+        onToggleSessionRail={() => setSessionRailOpen((open) => !open)}
         onExportTab={(tab) => {
           const tabMessages = tab.id === activeTabId
             ? messages
@@ -1337,9 +1381,48 @@ const App = () => {
               scroll position, and draft attachments survive history ↔ chat. */}
           <div
             style={currentView === 'chat'
-              ? { display: 'flex', flex: 1, minHeight: 0, flexDirection: 'column', overflow: 'hidden' }
+              ? { display: 'flex', flex: 1, minHeight: 0, flexDirection: 'row', overflow: 'hidden' }
               : { display: 'none' }}
           >
+            {sessionLayout === 'vertical' && (
+              <SessionRail
+                open={sessionRailOpen}
+                onClose={() => setSessionRailOpen(false)}
+                tabs={tabs}
+                activeTabId={activeTabId}
+                onSelectTab={selectTab}
+                onNewSession={createTab}
+                onCloseTab={closeTab}
+                onCloseOtherTabs={closeOtherTabs}
+                onCloseTabsToLeft={closeTabsToLeft}
+                onCloseTabsToRight={closeTabsToRight}
+                onCloseAllTabs={closeAllTabs}
+                onRenameTab={renameTab}
+                onForkTab={forkTab}
+                onShareTab={(tab) => {
+                  if (tab.id !== activeTabId) selectTab(tab.id);
+                  void handleShare();
+                }}
+                onCopyShareLinkTab={(tab) => {
+                  if (tab.id !== activeTabId) selectTab(tab.id);
+                  handleCopyShareLink();
+                }}
+                onUnshareTab={(tab) => {
+                  if (tab.id !== activeTabId) selectTab(tab.id);
+                  void handleUnshare();
+                }}
+                onExportTab={(tab) => {
+                  const tabMessages = tab.id === activeTabId
+                    ? messages
+                    : (tab.recordDoc ? messagesFromRecordDoc(tab.recordDoc) : []);
+                  const title = tab.title || t('common.newSession', { defaultValue: 'New Chat' });
+                  const md = convertMessagesToMarkdown(tabMessages, title);
+                  downloadMarkdown(md, `${title}.md`);
+                }}
+                t={t}
+              />
+            )}
+            <div style={{ display: 'flex', flex: 1, minWidth: 0, minHeight: 0, flexDirection: 'column', overflow: 'hidden' }}>
             <ChatScreen
               mergedMessages={mergedMessages}
               sessionTitle={sessionTitle}
@@ -1400,6 +1483,7 @@ const App = () => {
               onRemoveFromQueue={dequeueMessage}
               onResumeQueue={resumeQueue}
             />
+            </div>
           </div>
           {currentView === 'history' && (
             <HistoryView
@@ -1466,6 +1550,8 @@ const App = () => {
           <span>{t('common.dontAskAgain')}</span>
         </label>
       </ConfirmDialog>
+      <GlobalTooltip />
+      <GlobalFloatingScrollbar />
     </>
   );
 };

@@ -37,7 +37,7 @@ export function ServerToolsPanel({
       {/* Tools list */}
       <div className="server-sidebar">
         <div className="sidebar-header">
-          <span className="sidebar-title">{t('mcp.tools')}</span>
+          <span className="sidebar-title">{t('mcp.tools.title', { defaultValue: 'Tools' })}</span>
           <div className="sidebar-actions">
             {isConnected && !toolsInfo && (
               <button
@@ -46,7 +46,7 @@ export function ServerToolsPanel({
                   e.stopPropagation();
                   onLoadTools(false);
                 }}
-                title={t('mcp.loadTools')}
+                data-tooltip={t('mcp.loadTools')}
               >
                 <span className="codicon codicon-refresh"></span>
               </button>
@@ -58,7 +58,7 @@ export function ServerToolsPanel({
                   e.stopPropagation();
                   onLoadTools(true);
                 }}
-                title={t('mcp.logs.forceRefreshTools')}
+                data-tooltip={t('mcp.logs.forceRefreshTools')}
               >
                 <span className="codicon codicon-sync"></span>
               </button>
@@ -97,14 +97,14 @@ export function ServerToolsPanel({
           {visibleToolsInfo?.tools && visibleToolsInfo.tools.length > 0 && (
             <>
               <div className="sidebar-section-header">
-                {t('mcp.tools')} ({visibleToolsInfo.tools.length})
+                {t('mcp.tools.title', { defaultValue: 'Tools' })} ({visibleToolsInfo.tools.length})
               </div>
               <div className="sidebar-tool-list">
                 {visibleToolsInfo.tools.map((tool, index) => (
                   <div
                     key={index}
                     className="sidebar-tool-item"
-                    title={tool.description || tool.name}
+                    data-tooltip={tool.description || tool.name}
                     onMouseEnter={(e) => {
                       const rect = e.currentTarget.getBoundingClientRect();
                       onToolHover(tool, {

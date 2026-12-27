@@ -1,3 +1,4 @@
+import { CodiconSvg } from '../CodiconSvg';
 import { useState, useEffect, useCallback, useRef, useSyncExternalStore, memo } from 'react';
 import type { TFunction } from 'i18next';
 import type { OpencodeContentBlock, ToolResultBlock, CompactSummaryMetadata } from '../../types';
@@ -263,7 +264,9 @@ const CompactSummaryBlock = memo(function CompactSummaryBlock({ block, t }: Comp
             <span className="compact-divider__title">
               {isManual
                 ? t('chat.manualCompacting', '正在压缩会话上下文...')
-                : t('chat.autoCompacting', '正在自动压缩会话上下文...')}
+                : isAuto
+                  ? t('chat.autoCompacting', '正在自动压缩会话上下文...')
+                  : t('chat.compacting', '正在压缩会话上下文...')}
             </span>
             <span className="compact-divider__time">{formatElapsed(elapsedSeconds)}</span>
           </span>
@@ -280,7 +283,7 @@ const CompactSummaryBlock = memo(function CompactSummaryBlock({ block, t }: Comp
           <span className="compact-divider__line" aria-hidden="true" />
           <span
             className="compact-divider__chip compact-divider__chip--fail"
-            title={block.content || undefined}
+            data-tooltip={block.content || undefined}
           >
             <CompactionIcon kind="alert" />
             <span className="compact-divider__title">{t('chat.compactFailed')}</span>
@@ -344,7 +347,7 @@ const CompactSummaryBlock = memo(function CompactSummaryBlock({ block, t }: Comp
               onClick={handleCopy}
               aria-label={copyLabel}
             >
-              <span className="codicon codicon-copy compact-divider__copy-icon" aria-hidden="true" />
+              <CodiconSvg name="copy" className="codicon codicon-copy compact-divider__copy-icon" aria-hidden="true" />
               <span>{copyLabel}</span>
             </button>
           </div>
@@ -463,7 +466,7 @@ export function ContentBlockRenderer({
         className={`message-image-block ${messageType === 'user' ? 'user-image' : ''}`}
         onClick={handleImagePreview}
         style={IMAGE_BLOCK_STYLE}
-        title={t('chat.clickToPreview')}
+        data-tooltip={t('chat.clickToPreview')}
       >
         <img
           src={block.src}
@@ -480,7 +483,7 @@ export function ContentBlockRenderer({
     const displayName = rawName || t('chat.unknownFile');
     const mediaType = block.mediaType || (block as any).media_type || '';
     return (
-      <div className="message-attachment-chip" title={displayName}>
+      <div className="message-attachment-chip" data-tooltip={displayName}>
         <span className={`message-attachment-chip-icon codicon ${getFileIcon(mediaType)}`} />
         {ext && <span className="message-attachment-chip-ext">{ext}</span>}
         <span className="message-attachment-chip-name">{displayName}</span>
@@ -489,19 +492,45 @@ export function ContentBlockRenderer({
   }
 
   if (block.type === 'thinking') {
+    const activelyThinking = isThinking && isLastMessage && isLastBlock;
     return (
-      <div className="thinking-block">
+      <div className={`thinking-block ${isThinkingExpanded ? 'is-expanded' : ''} ${activelyThinking ? 'is-active' : ''}`}>
         <div
-          className="thinking-header"
+          className="thinking-header ai-row"
           onClick={onToggleThinking}
         >
+          <span className="ai-row-icon-slot">
+            <svg
+              className="thinking-spark-icon ai-row-icon"
+              width="13.5"
+              height="13.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z" />
+            </svg>
+            <svg
+              className={`ai-row-chev ${isThinkingExpanded ? 'is-open' : ''}`}
+              width="12.5"
+              height="12.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </span>
           <span className="thinking-title">
-            {isThinking && isLastMessage && isLastBlock
+            {activelyThinking
               ? t('common.thinkingProcess')
               : t('common.thinking')}
-          </span>
-          <span className="thinking-icon">
-            {isThinkingExpanded ? '▼' : '▶'}
           </span>
         </div>
         <div className={`thinking-content ${isThinkingExpanded ? 'expanded' : ''}`}>
@@ -569,7 +598,8 @@ export function ContentBlockRenderer({
       let answerBlock: ToolResultBlock | null = null;
       let storedAnswers: Map<string, string> | undefined;
       if (storedQA) {
-        const answerText = Object.entries(storedQA.answers)
+        const storedAnswerEntries = Object.entries(storedQA.answers ?? {});
+        const answerText = storedAnswerEntries
           .map(([question, value]) => {
             const ans = Array.isArray(value) ? value.join(', ') : value;
             return `${question}\n${ans}`;
@@ -579,7 +609,7 @@ export function ContentBlockRenderer({
         // Build the structured answers map at the source of truth, so the
         // card never has to re-parse our own synthetic content string.
         storedAnswers = new Map<string, string>();
-        for (const [question, value] of Object.entries(storedQA.answers)) {
+        for (const [question, value] of storedAnswerEntries) {
           const ans = Array.isArray(value) ? value.join(', ') : value;
           storedAnswers.set(question, ans);
         }
@@ -642,18 +672,16 @@ export function ContentBlockRenderer({
         : parsedAnswerCount > 0
           ? 'answered'
           : 'unanswered';
-      let rawQuestions: unknown = block.input?.questions ?? block.input?.question ?? storedQA?.questions;
-      if (typeof block.input === 'string') {
-        try {
-          const parsed = JSON.parse(block.input);
-          rawQuestions = parsed?.questions ?? parsed?.question ?? rawQuestions;
-        } catch {
-          // ignore JSON parse error
-        }
-      }
+      // Two sources describe the same questions: the host-normalized
+      // `question.answered` payload and the opencode message's tool input.
+      // They are different domains and may differ in shape, so never trust
+      // `input.questions` to be an array. Once the host payload exists it wins.
+      const storedQuestions = Array.isArray(storedQA?.questions) ? storedQA.questions : undefined;
+      const inputQuestions = Array.isArray(block.input?.questions) ? block.input.questions : undefined;
+      const questions = (storedQuestions ?? inputQuestions ?? []) as QuestionSummaryItem[];
       return (
         <QuestionAnswerSummary
-          questions={(rawQuestions ?? []) as QuestionSummaryItem[]}
+          questions={questions}
           answer={answerBlock}
           answers={storedAnswers}
           status={status}
@@ -730,7 +758,7 @@ export function ContentBlockRenderer({
         <span className="task-notification-summary">
           {block.summary}
           {truncatedDetail && (
-            <span className="task-notification-detail" title={detail}>{truncatedDetail}</span>
+            <span className="task-notification-detail" data-tooltip={detail}>{truncatedDetail}</span>
           )}
         </span>
       </div>

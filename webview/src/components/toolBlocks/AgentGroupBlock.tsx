@@ -1,3 +1,4 @@
+import { ToolCardIcon } from './ToolCardIcon';
 import { memo, useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ClaudeContentBlock, ToolResultBlock } from '../../types';
@@ -173,7 +174,7 @@ const AgentGroupBlock = memo(function AgentGroupBlock({
         }}
       >
         <div className="task-title-section">
-          <span className="codicon codicon-type-hierarchy tool-title-icon" />
+          <ToolCardIcon kind="agent" />
           <span className="tool-title-text">
             {toolName === 'spawn_agent' ? 'spawn_agent' : t('tools.agent', 'Agent')}
           </span>
@@ -181,7 +182,7 @@ const AgentGroupBlock = memo(function AgentGroupBlock({
             <span className="tool-title-summary">{agentType}</span>
           )}
           {summary && (
-            <span className="task-summary-text tool-title-summary" title={summary}>
+            <span className="task-summary-text tool-title-summary" data-tooltip={summary}>
               {summary}
             </span>
           )}

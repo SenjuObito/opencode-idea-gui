@@ -5107,6 +5107,9 @@ public class OpencodeBuddyChatWindow {
                     return;
                 }
                 record.getSettings().setAutoOpenFileEnabled(enabled);
+                if (enabled && !disposed && editorContextTracker != null) {
+                    editorContextTracker.refreshCurrentEditorContext();
+                }
             }
 
             @Override

@@ -59,7 +59,7 @@ export function useChatInputSelectionController({
   inlineCompletion,
   handleInput,
   ctxMenu,
-  onClearContext,
+  onClearContext: _onClearContext,
   onAutoOpenFileEnabledChange,
 }: UseChatInputSelectionControllerOptions) {
   const focusInput = useCallback(() => {
@@ -97,9 +97,8 @@ export function useChatInputSelectionController({
   }, [ctxMenu.savedRange, ctxMenu.selectedText, ctxMenu.targetFileTag, editableRef, handleInput]);
 
   const handleClearFileContext = useCallback(() => {
-    onClearContext?.();
     onAutoOpenFileEnabledChange?.(false);
-  }, [onClearContext, onAutoOpenFileEnabledChange]);
+  }, [onAutoOpenFileEnabledChange]);
 
   const handleRequestEnableFileContext = useCallback(() => {
     onAutoOpenFileEnabledChange?.(true);

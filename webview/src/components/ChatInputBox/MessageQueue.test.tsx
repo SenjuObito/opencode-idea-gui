@@ -2,6 +2,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MessageQueue } from './MessageQueue';
 
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string) => (key === 'chat.resumeQueue' ? '继续发送' : key),
+  }),
+}));
+
 const item = {
   id: 'q1',
   content: 'queued prompt',

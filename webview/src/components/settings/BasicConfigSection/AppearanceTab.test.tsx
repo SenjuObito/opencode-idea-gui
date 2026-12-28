@@ -74,6 +74,12 @@ describe('AppearanceTab ui font selector', () => {
     />
   );
 
+  const selectCustomOption = (triggerName: string | RegExp, optionName: string | RegExp) => {
+    const trigger = screen.getByRole('button', { name: triggerName });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: optionName }));
+  };
+
   it('delegates follow-IDE selection to Java without touching localStorage', () => {
     const sendToJava = vi.fn();
     window.sendToJava = sendToJava;
@@ -81,9 +87,7 @@ describe('AppearanceTab ui font selector', () => {
 
     renderAppearanceTab();
 
-    fireEvent.change(screen.getAllByRole('combobox')[0], {
-      target: { value: '__follow_idea__' },
-    });
+    selectCustomOption('settings.basic.language.label', 'settings.basic.language.followIde');
 
     expect(commandTypes(sendToJava)).toContain('clear_user_language');
     expect(changeLanguageMock).not.toHaveBeenCalled();
@@ -99,9 +103,7 @@ describe('AppearanceTab ui font selector', () => {
 
     renderAppearanceTab();
 
-    fireEvent.change(screen.getAllByRole('combobox')[0], {
-      target: { value: 'en' },
-    });
+    selectCustomOption('settings.basic.language.label', 'settings.basic.language.english');
 
     expect(sentCommand(sendToJava, 'set_user_language')?.payload).toEqual({ language: 'en' });
     expect(changeLanguageMock).toHaveBeenCalledWith('en');
@@ -114,8 +116,8 @@ describe('AppearanceTab ui font selector', () => {
     localStorage.setItem('languageSelectionMode', 'manual');
 
     renderAppearanceTab();
-    const select = screen.getAllByRole('combobox')[0] as HTMLSelectElement;
-    expect(select.value).toBe('zh');
+    const trigger = screen.getByRole('button', { name: 'settings.basic.language.label' });
+    expect(trigger.textContent).toContain('settings.basic.language.simplifiedChinese');
 
     // Simulate Java pushing the authoritative followIdea state after a failure
     // or external config edit.
@@ -126,7 +128,7 @@ describe('AppearanceTab ui font selector', () => {
       }));
     });
 
-    expect(select.value).toBe('__follow_idea__');
+    expect(trigger.textContent).toContain('settings.basic.language.followIde');
   });
 
   it('renders only follow-editor and custom options, plus custom path controls for custom mode', () => {
@@ -167,16 +169,17 @@ describe('AppearanceTab ui font selector', () => {
 
     render(<AppearanceTab {...props} />);
 
-    const select = screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i });
-    const options = within(select).getAllByRole('option');
+    const trigger = screen.getByRole('button', { name: /settings.basic.editorFont.label/i });
+    expect(trigger).toBeTruthy();
+    expect(screen.getByRole('button', { name: /settings.basic.codeFont.label/i })).toBeTruthy();
+    expect(screen.getByDisplayValue('/tmp/MapleMono.ttf')).toBeTruthy();
+    expect(screen.getByRole('img', { name: /font unavailable/i })).toBeTruthy();
 
-    expect(select).toBeTruthy();
+    fireEvent.click(trigger);
+    const options = screen.getAllByRole('option');
     expect(options).toHaveLength(2);
     expect(screen.getByRole('option', { name: /settings.basic.editorFont.followOption/i })).toBeTruthy();
     expect(screen.getByRole('option', { name: /settings.basic.editorFont.customOption/i })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: /settings.basic.codeFont.label/i })).toBeTruthy();
-    expect(screen.getByDisplayValue('/tmp/MapleMono.ttf')).toBeTruthy();
-    expect(screen.getByText(/font unavailable/i)).toBeTruthy();
   });
 
   it('notifies selection changes immediately for custom font mode', () => {
@@ -220,9 +223,7 @@ describe('AppearanceTab ui font selector', () => {
       />
     );
 
-    fireEvent.change(screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i }), {
-      target: { value: 'customFile' },
-    });
+    selectCustomOption(/settings.basic.editorFont.label/i, /settings.basic.editorFont.customOption/i);
 
     expect(onUiFontSelectionChange).toHaveBeenCalledTimes(1);
     expect(onUiFontSelectionChange).toHaveBeenCalledWith('customFile');
@@ -260,7 +261,7 @@ describe('AppearanceTab ui font selector', () => {
     expect(section).toBeTruthy();
 
     fireEvent.click(within(section as HTMLElement).getByRole('button', {
-      name: 'settings.basic.chatBarColor.reset',
+      name: 'Default',
     }));
 
     expect(onChatBarColorChange).toHaveBeenCalledWith('');
@@ -276,19 +277,10 @@ describe('AppearanceTab ui font selector', () => {
       onCodeFontSelectionChange,
     });
 
-    const uiSelect = screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i });
-    const codeSelect = screen.getByRole('combobox', { name: /settings.basic.codeFont.label/i });
-
-    expect(within(uiSelect).getByRole('group', { name: /settings.basic.editorFont.systemFontsGroup/i })).toBeTruthy();
-    expect(within(codeSelect).getByRole('group', { name: /settings.basic.codeFont.systemFontsGroup/i })).toBeTruthy();
-
-    const jetbrainsOption = screen.getAllByRole('option', { name: 'JetBrains Mono' });
-    expect(jetbrainsOption.length).toBeGreaterThanOrEqual(2);
-
-    fireEvent.change(uiSelect, { target: { value: 'named:JetBrains Mono' } });
+    selectCustomOption(/settings.basic.editorFont.label/i, 'JetBrains Mono');
     expect(onUiFontSelectionChange).toHaveBeenCalledWith('named:JetBrains Mono');
 
-    fireEvent.change(codeSelect, { target: { value: 'named:Fira Code' } });
+    selectCustomOption(/settings.basic.codeFont.label/i, 'Fira Code');
     expect(onCodeFontSelectionChange).toHaveBeenCalledWith('named:Fira Code');
   });
 
@@ -310,11 +302,11 @@ describe('AppearanceTab ui font selector', () => {
       },
     });
 
-    const uiSelect = screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i }) as HTMLSelectElement;
-    expect(uiSelect.value).toBe('named:JetBrains Mono');
+    const uiTrigger = screen.getByRole('button', { name: /settings.basic.editorFont.label/i });
+    expect(uiTrigger.textContent).toContain('JetBrains Mono');
 
-    const codeSelect = screen.getByRole('combobox', { name: /settings.basic.codeFont.label/i }) as HTMLSelectElement;
-    expect(codeSelect.value).toBe('named:Fira Code');
+    const codeTrigger = screen.getByRole('button', { name: /settings.basic.codeFont.label/i });
+    expect(codeTrigger.textContent).toContain('Fira Code');
   });
 });
 

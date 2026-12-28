@@ -57,18 +57,19 @@ describe('partitionTabs', () => {
   });
 
   it('keeps the dropped long-title tab visible even when the prefix shrinks', () => {
-    // The reported bug: the bar fits two 110px tabs, the dropped tab is the
-    // 150px one, so the width-based prefix after the reorder no longer reaches
+    // The reported bug: the bar fits two fallback-width tabs, the dropped tab is the
+    // max-width one, so the width-based prefix after the reorder no longer reaches
     // its index and it used to fall back into the collapsed menu.
     const tabs = makeTabs(4);
     const widthOf = (id: string) => (id === 'tab-4' ? SESSION_TAB_MAX_WIDTH : SESSION_TAB_FALLBACK_WIDTH);
+    const budget = SESSION_TAB_FALLBACK_WIDTH + 4 + SESSION_TAB_MAX_WIDTH;
 
-    const { visibleTabs, overflowTabs } = partitionTabs(tabs, 2, new Set(['tab-4']), widthOf, 270);
+    const { visibleTabs, overflowTabs } = partitionTabs(tabs, 2, new Set(['tab-4']), widthOf, budget);
 
     expect(visibleTabs.map((tab) => tab.id)).toEqual(['tab-1', 'tab-4']);
     expect(overflowTabs.map((tab) => tab.id)).toEqual(['tab-2', 'tab-3']);
     // The kept layout still fits the bar budget.
-    expect(SESSION_TAB_FALLBACK_WIDTH + 4 + SESSION_TAB_MAX_WIDTH).toBeLessThanOrEqual(270);
+    expect(SESSION_TAB_FALLBACK_WIDTH + 4 + SESSION_TAB_MAX_WIDTH).toBeLessThanOrEqual(budget);
   });
 
   it('trims as many trailing tabs as needed to fit the budget', () => {

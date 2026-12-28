@@ -5,6 +5,10 @@ import type { CacheKeys, ServerToolsState } from '../types';
 import { useToolsUpdate } from './useToolsUpdate';
 import { hostEventHandler, registerHostEvents, resetHostEvents } from '../../../utils/hostEventRegistry';
 
+vi.mock('i18next', () => ({
+  default: { t: (key: string) => key },
+}));
+
 const cacheKeys: CacheKeys = {
   SERVERS: 'test.servers',
   STATUS: 'test.status',

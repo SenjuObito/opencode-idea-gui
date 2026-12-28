@@ -189,6 +189,20 @@ const HistoryView = ({ historyData, currentProvider, onLoadSession, onDeleteSess
     setDisplayLimit(PAGE_SIZE);
   }, [searchQuery, filterTab, historyData?.sessions?.length]);
 
+  // When history data content updates, stop deep search state and clean up timeout timer.
+  // Depend on stable content fields so an existing history list refresh also clears the spinner.
+  useEffect(() => {
+    if (historyData) {
+      setIsDeepSearching(prev => {
+        if (prev && deepSearchTimeoutRef.current) {
+          clearTimeout(deepSearchTimeoutRef.current);
+          deepSearchTimeoutRef.current = null;
+        }
+        return false;
+      });
+    }
+  }, [historyData?.success, historyData?.total, historyData?.sessions]);
+
   // Sort and filter sessions: honor favorite filter tab, search title/ID
   const sessions = useMemo(() => {
     const rawSessions = deduplicateHistorySessions(historyData?.sessions ?? []);

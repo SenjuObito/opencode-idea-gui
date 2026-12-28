@@ -183,7 +183,7 @@ describe('ButtonArea 模型自动纠偏（延迟）', () => {
     );
 
     // With claude-3-7, reasoning button is present
-    expect(container.querySelector('.codicon-lightbulb')).toBeTruthy();
+    expect(container.querySelector('.selector-button[data-tooltip="reasoning.title"]')).toBeTruthy();
 
     // Switch to mimo
     rerender(
@@ -196,7 +196,7 @@ describe('ButtonArea 模型自动纠偏（延迟）', () => {
     );
 
     // With mimo, reasoning button is completely hidden
-    expect(container.querySelector('.codicon-lightbulb')).toBeNull();
+    expect(container.querySelector('.selector-button[data-tooltip="reasoning.title"]')).toBeNull();
     // And onReasoningChange is called to reset effort to 'default'
     expect(onReasoningChange).toHaveBeenCalledWith('default');
   });

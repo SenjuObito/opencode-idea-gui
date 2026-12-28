@@ -21,6 +21,7 @@ describe('BashToolGroupBlock', () => {
     );
 
     expect(container.querySelector('.bash-group-header')?.textContent).toContain('(1)');
+    fireEvent.click(container.querySelector('.bash-group-header') as HTMLElement);
     expect(container.querySelectorAll('.bash-timeline-item')).toHaveLength(1);
     expect(container.querySelector('.bash-timeline-description')?.textContent).toBe('npm test');
   });
@@ -41,10 +42,12 @@ describe('BashToolGroupBlock', () => {
     );
 
     expect(container.querySelector('.bash-group-chevron')).toBeNull();
+    expect(container.querySelector('.bash-group-timeline')).toBeNull();
+
+    fireEvent.click(container.querySelector('.bash-group-header') as HTMLElement);
     expect(container.querySelector('.bash-group-timeline')).toBeTruthy();
 
     fireEvent.click(container.querySelector('.bash-group-header') as HTMLElement);
-
     expect(container.querySelector('.bash-group-timeline')).toBeNull();
   });
 
@@ -66,6 +69,7 @@ describe('BashToolGroupBlock', () => {
       />,
     );
 
+    fireEvent.click(container.querySelector('.bash-group-header') as HTMLElement);
     fireEvent.click(container.querySelector('.bash-timeline-content') as HTMLElement);
 
     expect(container.querySelector('.bash-command-block')?.textContent).toBe('npm test');
@@ -90,6 +94,7 @@ describe('BashToolGroupBlock', () => {
     );
 
     expect(container.querySelector('.bash-group-progress.error')).toBeNull();
+    fireEvent.click(container.querySelector('.bash-group-header') as HTMLElement);
     expect(container.querySelector('.tool-status-indicator.completed')).toBeTruthy();
     expect(container.querySelector('.tool-status-indicator.error')).toBeNull();
   });
@@ -108,6 +113,7 @@ describe('BashToolGroupBlock', () => {
     );
 
     expect(container.querySelector('.bash-group-progress.error')).toBeTruthy();
+    fireEvent.click(container.querySelector('.bash-group-header') as HTMLElement);
     expect(container.querySelector('.tool-status-indicator.error')).toBeTruthy();
   });
 });

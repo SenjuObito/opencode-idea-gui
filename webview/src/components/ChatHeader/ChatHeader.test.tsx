@@ -284,16 +284,16 @@ describe('ChatHeader', () => {
     const wideTabSet = makeTabs(4);
 
     /**
-     * Render the bar inside a 260px container: 4 fallback-width tabs (110px)
-     * only fit two of them plus the overflow button, so tabs 3-4 collapse into
-     * the "…" menu.
+     * Render the bar inside a 380px container: 4 fallback-width tabs (140px)
+     * only fit two of them plus the overflow button (92px reserve), so tabs 3-4
+     * collapse into the "…" menu.
      */
     const renderNarrowBar = (activeTabId = 'tab-1') => {
       const onReorderTabs = vi.fn();
       const props = { ...defaultProps, tabs: wideTabSet, activeTabId, onReorderTabs };
       const view = render(<ChatHeader {...props} />);
       const container = document.querySelector('.session-tabs-container') as HTMLElement;
-      Object.defineProperty(container, 'clientWidth', { configurable: true, value: 260 });
+      Object.defineProperty(container, 'clientWidth', { configurable: true, value: 380 });
       // Re-run the capacity effect now that the container reports a width.
       view.rerender(<ChatHeader {...props} tabs={[...wideTabSet]} />);
       return { onReorderTabs };

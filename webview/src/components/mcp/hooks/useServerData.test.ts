@@ -101,7 +101,18 @@ describe('useServerData terminal MCP status handling', () => {
 
     const hook = renderServerData();
 
+    // Startup no longer reads list/status cache; stale tools are cleared once
+    // the host reports the server list and its terminal status.
     expect(hook.result.current.serverTools[server.id]).toBeUndefined();
+
+    act(() => {
+      hostEventHandler('mcp.servers')?.(JSON.stringify([server]));
+      hostEventHandler('mcp.status')?.(JSON.stringify([{
+        name: server.name,
+        status: 'disabled',
+      }]));
+    });
+
     expect(readToolsCache(server.id, cacheKeys)).toBeNull();
     hook.unmount();
   });

@@ -132,7 +132,7 @@ describe('ContentBlockRenderer askuserquestion', () => {
     }) as ToolResultBlock;
 
   it('renders a read-only Q&A summary instead of returning null', () => {
-    const { getByText } = render(
+    const { getByText, getByRole } = render(
       <ContentBlockRenderer
         block={askBlock()}
         messageIndex={0}
@@ -149,6 +149,7 @@ describe('ContentBlockRenderer askuserquestion', () => {
     );
 
     expect(getByText('Pick a color?')).toBeTruthy();
+    fireEvent.click(getByRole('button'));
     expect(getByText('Red')).toBeTruthy();
   });
 
@@ -185,7 +186,7 @@ describe('ContentBlockRenderer askuserquestion', () => {
       },
     };
 
-    const { getByText } = render(
+    const { getByText, getByRole } = render(
       <ContentBlockRenderer
         block={cardBlock}
         messageIndex={0}
@@ -202,8 +203,9 @@ describe('ContentBlockRenderer askuserquestion', () => {
     );
 
     expect(getByText('您希望将哪些部分改为双语？')).toBeTruthy();
-    expect(getByText('全部改为双语')).toBeTruthy();
     expect(getByText('askUserQuestion.answeredStatus')).toBeTruthy();
+    fireEvent.click(getByRole('button'));
+    expect(getByText('全部改为双语')).toBeTruthy();
   });
 
   it('uses a live answer event over a stale questionCard status', () => {
@@ -225,7 +227,7 @@ describe('ContentBlockRenderer askuserquestion', () => {
       answers: { 'Pick a color?': 'Blue' },
     });
 
-    const { getByText } = render(
+    const { getByText, getByRole } = render(
       <ContentBlockRenderer
         block={cardBlock}
         messageIndex={0}
@@ -242,8 +244,9 @@ describe('ContentBlockRenderer askuserquestion', () => {
     );
 
     expect(getByText('Pick a color?')).toBeTruthy();
-    expect(getByText('Blue')).toBeTruthy();
     expect(getByText('askUserQuestion.answeredStatus')).toBeTruthy();
+    fireEvent.click(getByRole('button'));
+    expect(getByText('Blue')).toBeTruthy();
   });
 
   it('renders cancelled status when marked cancelled without tool_result', () => {

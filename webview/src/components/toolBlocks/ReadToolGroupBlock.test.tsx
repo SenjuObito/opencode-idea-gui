@@ -40,6 +40,7 @@ describe('ReadToolGroupBlock', () => {
       />,
     );
 
+    fireEvent.click(document.querySelector('.task-header') as HTMLElement);
     const fileRow = screen.getByText('App.tsx').closest('.file-list-item') as HTMLElement;
 
     expect(fileRow.getAttribute('title')).toBeNull();
@@ -63,6 +64,7 @@ describe('ReadToolGroupBlock', () => {
       />,
     );
 
+    fireEvent.click(document.querySelector('.task-header') as HTMLElement);
     const directoryRow = screen.getByText('src/components/').closest('.file-list-item') as HTMLElement;
 
     expect(directoryRow.getAttribute('title')).toBeNull();

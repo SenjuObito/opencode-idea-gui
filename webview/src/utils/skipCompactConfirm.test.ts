@@ -50,7 +50,7 @@ describe('skipCompactConfirm', () => {
     });
 
     it('persists false to localStorage and dispatches CustomEvent with enabled: false', () => {
-      localStorage.setItem(SKIP_COMPACT_CONFIRM_KEY, 'true');
+      setSkipCompactConfirm(true);
       const listener = vi.fn();
       window.addEventListener(SKIP_COMPACT_CONFIRM_EVENT, listener);
 

@@ -38,6 +38,7 @@ const t = ((key: string, opts?: Record<string, string>) => {
     'chat.tokenUsage': '输入 {{input}} / 输出 {{output}}',
     'chat.tokenUsageDetail': '本轮合计 — 输入 {{input}} · 缓存写入 {{cacheWrite}} · 缓存读取 {{cacheRead}} · 输出 {{output}}',
     'chat.cacheHitsWithRatio': '（缓存命中 {{tokens}}，{{ratio}}）',
+    'chat.reasoningTokensSuffix': '（思考 {{tokens}}）',
   };
   let result = translations[key] ?? key;
   if (opts) {
@@ -281,7 +282,7 @@ describe('MessageItem token usage display', () => {
     // so heavy cache reads are never hidden from the user.
     const tokens = screen.getByText('输入 36.3K（缓存命中 36.3K，100%） / 输出 353');
     expect(tokens).toBeTruthy();
-    expect(tokens.getAttribute('title')).toBe(
+    expect(tokens.getAttribute('data-tooltip')).toBe(
       '本轮合计 — 输入 37 · 缓存写入 0 · 缓存读取 36.3K · 输出 353'
     );
   });

@@ -212,6 +212,9 @@ const BehaviorTab = ({
                 type="checkbox"
                 className={styles.toggleInput}
                 checked={compactConfirmEnabled}
+                aria-label={compactConfirmEnabled
+                  ? t('settings.basic.compactConfirm.enabled')
+                  : t('settings.basic.compactConfirm.disabled')}
                 onChange={(e) => onCompactConfirmEnabledChange(e.target.checked)}
               />
               <span className={styles.toggleSlider} />
@@ -239,6 +242,9 @@ const BehaviorTab = ({
                 type="checkbox"
                 className={styles.toggleInput}
                 checked={detailedOutputEnabled}
+                aria-label={detailedOutputEnabled
+                  ? t('settings.basic.detailedOutput.enabled')
+                  : t('settings.basic.detailedOutput.disabled')}
                 onChange={(e) => onDetailedOutputEnabledChange(e.target.checked)}
               />
               <span className={styles.toggleSlider} />
@@ -289,6 +295,9 @@ const BehaviorTab = ({
                 type="checkbox"
                 className={styles.toggleInput}
                 checked={askUserQuestionNotificationEnabled}
+                aria-label={askUserQuestionNotificationEnabled
+                  ? t('settings.basic.askUserQuestionNotification.enabled')
+                  : t('settings.basic.askUserQuestionNotification.disabled')}
                 onChange={(e) => onAskUserQuestionNotificationEnabledChange(e.target.checked)}
               />
               <span className={styles.toggleSlider} />
@@ -310,6 +319,9 @@ const BehaviorTab = ({
                 type="checkbox"
                 className={styles.toggleInput}
                 checked={askUserQuestionSoundNotificationEnabled}
+                aria-label={askUserQuestionSoundNotificationEnabled
+                  ? t('settings.basic.askUserQuestionSoundNotification.enabled')
+                  : t('settings.basic.askUserQuestionSoundNotification.disabled')}
                 onChange={(e) => onAskUserQuestionSoundNotificationEnabledChange(e.target.checked)}
               />
               <span className={styles.toggleSlider} />
@@ -352,6 +364,9 @@ const BehaviorTab = ({
                   type="checkbox"
                   className={styles.toggleInput}
                   checked={systemNotificationOnlyWhenUnfocused}
+                  aria-label={systemNotificationOnlyWhenUnfocused
+                    ? t('settings.basic.systemNotificationOnlyWhenUnfocused.enabled')
+                    : t('settings.basic.systemNotificationOnlyWhenUnfocused.disabled')}
                   onChange={(e) => onSystemNotificationOnlyWhenUnfocusedChange(e.target.checked)}
                 />
                 <span className={styles.toggleSlider} />

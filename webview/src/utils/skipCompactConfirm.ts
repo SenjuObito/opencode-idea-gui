@@ -44,14 +44,11 @@ export function getSkipCompactConfirm(): boolean {
 export function setSkipCompactConfirm(value: boolean): void {
   try {
     localStorage.setItem(SKIP_COMPACT_CONFIRM_KEY, value ? 'true' : 'false');
+    // updateUiPreferences 内部 emit() 会派发 skipCompactConfirmChanged 事件，避免重复派发
     updateUiPreferences({ skipCompactConfirm: value });
   } catch (error) {
     console.warn('[skipCompactConfirm] failed to persist:', error);
-    return;
   }
-
-  const detail: SkipCompactConfirmChangedDetail = { enabled: value };
-  window.dispatchEvent(new CustomEvent(SKIP_COMPACT_CONFIRM_EVENT, { detail }));
 }
 
 /**

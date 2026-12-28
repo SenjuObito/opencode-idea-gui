@@ -66,11 +66,12 @@
 ## 🌟 关于本项目
 
 <p align="center">
-  <img src="media/home_1.png" alt="OpenCode Buddy 深色模式对话" width="49%">
-  <img src="media/home_2.png" alt="OpenCode Buddy 浅色模式对话" width="49%">
+  <img src="media/home_1.png" alt="OpenCode Buddy 多标签深色模式对话" width="32%">
+  <img src="media/home_2.png" alt="OpenCode Buddy 深色模式工具调用流" width="32%">
+  <img src="media/home_3.png" alt="OpenCode Buddy 浅色模式工具调用流" width="32%">
 </p>
 <p align="center">
-  <em>🌙 深色沉浸模式 &nbsp; | &nbsp; ☀️ 浅色原生模式</em>
+  <em>🗂️ 多标签会话（深色） &nbsp; | &nbsp; 🌙 工具调用流（深色） &nbsp; | &nbsp; ☀️ 浅色原生模式</em>
 </p>
 
 许多 Java / Kotlin / Go / Python 开发者都在 JetBrains IDE 体系下工作。过去想使用 OpenCode，就必须离开

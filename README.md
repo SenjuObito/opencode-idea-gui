@@ -66,11 +66,12 @@
 ## 🌟 About The Project
 
 <p align="center">
-  <img src="media/home_1.png" alt="OpenCode Buddy Dark Mode Chat" width="49%">
-  <img src="media/home_2.png" alt="OpenCode Buddy Light Mode Chat" width="49%">
+  <img src="media/home_1.png" alt="OpenCode Buddy Multi-Tab Dark Mode Chat" width="32%">
+  <img src="media/home_2.png" alt="OpenCode Buddy Dark Mode Tool Call Stream" width="32%">
+  <img src="media/home_3.png" alt="OpenCode Buddy Light Mode Tool Call Stream" width="32%">
 </p>
 <p align="center">
-  <em>🌙 Dark Mode Chat &nbsp; | &nbsp; ☀️ Light Mode Chat</em>
+  <em>🗂️ Multi-Tab Chat (Dark) &nbsp; | &nbsp; 🌙 Tool Call Stream (Dark) &nbsp; | &nbsp; ☀️ Light Mode Chat</em>
 </p>
 
 Many Java / Kotlin / Go / Python developers live inside JetBrains IDEs. Until now, using OpenCode meant

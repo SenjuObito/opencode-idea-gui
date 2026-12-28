@@ -113,13 +113,13 @@ public class AeroLoadingPanel extends JPanel {
         } catch (Exception ignored) {
         }
 
-        // 2. Draw Aero Badge (76x76)
-        int badgeSize = 76;
+        // 2. Draw Aero Badge (52x52)
+        int badgeSize = 52;
         int badgeX = centerX - badgeSize / 2;
-        int badgeY = centerY - badgeSize / 2 - 24;
+        int badgeY = centerY - badgeSize / 2 - 20;
 
         // Ambient halo behind badge with breathing scale
-        float haloRadius = 50f + 8f * breath;
+        float haloRadius = 36f + 6f * breath;
         try {
             RadialGradientPaint haloPaint = new RadialGradientPaint(
                     centerX, badgeY + badgeSize / 2, Math.max(10f, haloRadius),
@@ -136,7 +136,7 @@ public class AeroLoadingPanel extends JPanel {
         }
 
         // Glass badge card
-        RoundRectangle2D.Float badgeShape = new RoundRectangle2D.Float(badgeX, badgeY, badgeSize, badgeSize, 22, 22);
+        RoundRectangle2D.Float badgeShape = new RoundRectangle2D.Float(badgeX, badgeY, badgeSize, badgeSize, 15, 15);
         GradientPaint cardGrad = new GradientPaint(
                 badgeX, badgeY,
                 isDark ? new Color(255, 255, 255, 32) : new Color(255, 255, 255, 240),
@@ -173,13 +173,13 @@ public class AeroLoadingPanel extends JPanel {
         g2.setClip(prevClip);
 
         // 3. Draw OpenCode Authentic Logo geometry
-        int markW = 34;
-        int markH = 42;
+        int markW = 23;
+        int markH = 28;
         int markX = centerX - markW / 2;
         int markY = badgeY + (badgeSize - markH) / 2;
 
         // Outer Titanium Frame
-        RoundRectangle2D.Float outerFrame = new RoundRectangle2D.Float(markX, markY, markW, markH, 6, 6);
+        RoundRectangle2D.Float outerFrame = new RoundRectangle2D.Float(markX, markY, markW, markH, 4, 4);
         g2.setColor(isDark ? new Color(248, 250, 252) : new Color(30, 41, 59));
         g2.fill(outerFrame);
 
@@ -193,18 +193,18 @@ public class AeroLoadingPanel extends JPanel {
         g2.draw(outerFrame);
 
         // Inner Void Cutout
-        int voidW = 17;
-        int voidH = 26;
+        int voidW = 12;
+        int voidH = 18;
         int voidX = markX + (markW - voidW) / 2;
         int voidY = markY + (markH - voidH) / 2;
-        RoundRectangle2D.Float innerVoid = new RoundRectangle2D.Float(voidX, voidY, voidW, voidH, 3, 3);
+        RoundRectangle2D.Float innerVoid = new RoundRectangle2D.Float(voidX, voidY, voidW, voidH, 2, 2);
         g2.setColor(isDark ? new Color(8, 9, 14) : new Color(255, 255, 255));
         g2.fill(innerVoid);
 
         // Multi-Spectrum Holographic Core with smooth dynamic liquid flow
-        int coreH = 18;
+        int coreH = 12;
         int coreY = voidY + (voidH - coreH);
-        RoundRectangle2D.Float holoCore = new RoundRectangle2D.Float(voidX, coreY, voidW, coreH, 3, 3);
+        RoundRectangle2D.Float holoCore = new RoundRectangle2D.Float(voidX, coreY, voidW, coreH, 2, 2);
 
         Color c1 = interpolateHoloColor(elapsed, 0.0);
         Color c2 = interpolateHoloColor(elapsed, 0.5);

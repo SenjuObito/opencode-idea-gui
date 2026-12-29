@@ -2458,6 +2458,15 @@ public class OpencodeBuddyChatWindow {
         return record != null ? record.activeTurnId() : null;
     }
 
+    /** Epoch millis when the tab's active turn started, or -1 when unknown/idle. */
+    public long turnStartedAtForTab(String tabId) {
+        if (tabId == null || tabId.isBlank()) {
+            return -1L;
+        }
+        TabRecord record = tabRegistry.get(TabId.of(tabId));
+        return record != null ? record.getTurnStartedAtMillis() : -1L;
+    }
+
     public String getSessionId() {
         OpencodeSession active = getSession();
         return active != null ? active.getSessionId() : null;

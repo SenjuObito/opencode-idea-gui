@@ -226,6 +226,12 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     const targetSessionId: string | null = env?.sessionId ?? null;
     const targetTabId: string | null = env?.tabId ?? null;
     const hostTurnId = parseHostTurnId(env?.turnId ?? _payload?.turnId);
+    const rawTurnStartTime = _payload?.turnStartTime;
+    const hostTurnStartTime =
+      typeof rawTurnStartTime === 'number' && Number.isFinite(rawTurnStartTime) && rawTurnStartTime > 0
+        ? rawTurnStartTime
+        : null;
+    const isReplay = _payload?.mode === 'replay';
 
     const tabStore = getTabStore();
     const hasTabs = tabStore.size() > 0;
@@ -240,17 +246,27 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     if (hostTurnId != null && ownerRecord?.activeTurnId === hostTurnId && isStreamingRef.current) {
       return;
     }
+    const existingStartTime =
+      (typeof ownerRecord?.turnStartedAt === 'number' && ownerRecord.turnStartedAt > 0
+        ? ownerRecord.turnStartedAt
+        : null)
+      ?? (targetSessionId ? sessionTurnStartTimes.get(targetSessionId) ?? null : null);
     const activeTurnId = hostTurnId ?? 0;
     const isBackground = Boolean(ownerTabId) && !tabStore.isActiveTab(ownerTabId);
     if (isBackground) {
-      const now = Date.now();
+      const resolvedStartTime =
+        hostTurnStartTime
+        ?? (isReplay || (hostTurnId != null && ownerRecord?.activeTurnId === hostTurnId)
+          ? existingStartTime
+          : null)
+        ?? Date.now();
       if (targetSessionId) {
-        sessionTurnStartTimes.set(targetSessionId, now);
+        sessionTurnStartTimes.set(targetSessionId, resolvedStartTime);
       }
       const markStarted = (t: any) => {
         t.streamingActive = true;
         t.loading = true;
-        t.turnStartedAt = now;
+        t.turnStartedAt = resolvedStartTime;
         t.activeTurnId = activeTurnId;
       };
       tabStore.updateTab(ownerTabId, markStarted);
@@ -274,8 +290,14 @@ export function registerStreamingCallbacks(options: UseWindowCallbacksOptions): 
     window.__lastStreamEndedAt = undefined;
     // Clear idempotency guard for the new turn
     window.__streamEndProcessedTurnId = undefined;
-    // Record turn start time for duration calculation in onStreamEnd
-    const turnNow = Date.now();
+    // Record turn start time for duration calculation in onStreamEnd; never
+    // overwrite an active turn's start timestamp during replay/tab switch.
+    const turnNow =
+      hostTurnStartTime
+      ?? (isReplay || (hostTurnId != null && ownerRecord?.activeTurnId === hostTurnId)
+        ? existingStartTime
+        : null)
+      ?? Date.now();
     window.__turnStartedAt = turnNow;
     // Record the start against the event's own session: during a switch the
     // active tab still carries the outgoing one, which lost the duration.

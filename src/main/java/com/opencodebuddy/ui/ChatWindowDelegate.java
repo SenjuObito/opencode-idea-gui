@@ -116,6 +116,11 @@ public class ChatWindowDelegate {
             return null;
         }
 
+        /** Epoch millis when the tab's active turn started, or -1 when unknown/idle. */
+        default long turnStartedAtForTab(String tabId) {
+            return -1L;
+        }
+
         /** Send one tab's transcript ledger as a full document (reload replay). */
         default void republishTranscript(String tabId) {
         }
@@ -798,6 +803,10 @@ public class ChatWindowDelegate {
                 Long activeTurnId = host.activeTurnIdForSession(sessionId);
                 if (activeTurnId != null) {
                     started.turn(activeTurnId);
+                }
+                long turnStartTime = host.turnStartedAtForTab(tabId);
+                if (turnStartTime > 0) {
+                    started.field("turnStartTime", turnStartTime);
                 }
                 host.publishTabEvent(started.build());
             }

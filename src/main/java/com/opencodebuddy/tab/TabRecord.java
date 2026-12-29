@@ -199,9 +199,16 @@ public final class TabRecord implements TabTurnGate {
     private volatile long lastTurnMillis = -1L;
     private volatile long lastSeq = -1L;
 
-    /** Mark the start of a turn for the diagnostics report. */
+    /** Mark the start of a turn for the diagnostics report and live elapsed timer. */
     public void markTurnStarted() {
-        this.turnStartedAtMillis = System.currentTimeMillis();
+        if (this.turnStartedAtMillis <= 0) {
+            this.turnStartedAtMillis = System.currentTimeMillis();
+        }
+    }
+
+    /** Epoch millis when the current turn started, or -1 when idle. */
+    public long getTurnStartedAtMillis() {
+        return turnStartedAtMillis;
     }
 
     /** Mark the end of a turn and keep its duration. */

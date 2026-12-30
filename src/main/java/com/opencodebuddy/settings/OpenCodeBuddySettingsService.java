@@ -699,6 +699,43 @@ public class OpenCodeBuddySettingsService {
         LOG.debug("[OpenCodeBuddySettings] Updated UI preferences in config.json");
     }
 
+    /**
+     * Get the configured default mode applied on plugin startup and new session creation.
+     *
+     * @return "plan" if explicitly configured, otherwise "build".
+     */
+    public String getDefaultMode() throws IOException {
+        JsonObject prefs = getUiPreferences();
+        if (prefs.has("defaultMode") && prefs.get("defaultMode").isJsonPrimitive()) {
+            String value = prefs.get("defaultMode").getAsString().trim();
+            if (!value.isEmpty() && !"default".equals(value)) {
+                return value;
+            }
+        }
+        return "build";
+    }
+
+    // ==================== Project Stats Cache Management ====================
+
+    private static final String PROJECT_STATS_CACHE_KEY = "projectStatsCache";
+
+    public JsonObject getProjectStatsCache() throws IOException {
+        JsonObject config = readConfig();
+        if (!config.has(PROJECT_STATS_CACHE_KEY) || !config.get(PROJECT_STATS_CACHE_KEY).isJsonObject()) {
+            return null;
+        }
+        return config.getAsJsonObject(PROJECT_STATS_CACHE_KEY);
+    }
+
+    public void setProjectStatsCache(JsonObject cache) throws IOException {
+        if (cache == null) {
+            return;
+        }
+        JsonObject config = readConfig();
+        config.add(PROJECT_STATS_CACHE_KEY, cache);
+        writeConfig(config);
+    }
+
     // ==================== Pinned Models Config Management ====================
 
     public JsonObject getPinnedModels() throws IOException {

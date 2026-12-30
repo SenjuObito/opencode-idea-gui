@@ -115,6 +115,8 @@ const SettingsView = ({
     setSystemFonts,
     setLocalSendShortcut,
     sendShortcut,
+    defaultMode,
+    handleDefaultModeChange,
     autoOpenFileEnabled,
     soundNotificationEnabled,
     setSoundNotificationEnabled,
@@ -321,6 +323,8 @@ const SettingsView = ({
               onCodeFontSelectionChange={handleCodeFontSelectionChange}
               onSaveCodeFontCustomPath={handleSaveCodeFontCustomPath}
               onBrowseCodeFontFile={handleBrowseCodeFontFile}
+              defaultMode={defaultMode}
+              onDefaultModeChange={handleDefaultModeChange}
               sendShortcut={sendShortcut}
               onSendShortcutChange={handleSendShortcutChange}
               autoOpenFileEnabled={autoOpenFileEnabled}

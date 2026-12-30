@@ -11,6 +11,10 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
   }),
+  initReactI18next: {
+    type: '3rdParty',
+    init: () => {},
+  },
 }));
 
 function renderBehaviorTab(overrides: Partial<ComponentProps<typeof BehaviorTab>> = {}) {

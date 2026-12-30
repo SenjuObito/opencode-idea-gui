@@ -223,6 +223,8 @@ public class ChatWindowDelegate {
     private com.opencodebuddy.handler.SettingsHandler settingsHandler;
     // Pushes {alive, serveReady} to the webview (check_daemon_status, frontend_ready, daemon lifecycle).
     private DaemonStatusHandler daemonStatusHandler;
+    private com.opencodebuddy.handler.ReleasesHandler releasesHandler;
+    private com.opencodebuddy.handler.ProjectStatsHandler projectStatsHandler;
 
     public ChatWindowDelegate(DelegateHost host) {
         this.host = host;
@@ -252,19 +254,15 @@ public class ChatWindowDelegate {
 
     public void loadPermissionModeFromSettings() {
         try {
-            PropertiesComponent props = PropertiesComponent.getInstance();
-            String savedMode = props.getValue(PERMISSION_MODE_PROPERTY_KEY);
-            if (savedMode != null && !savedMode.trim().isEmpty()) {
-                String mode = savedMode.trim();
-                OpencodeSession session = host.getSession();
-                if (session != null) {
-                    session.setPermissionMode(mode);
-                    LOG.info("Loaded permission mode from settings: " + mode);
-                    com.opencodebuddy.notifications.OpencodeNotifier.setMode(host.getProject(), mode);
-                }
+            String mode = new com.opencodebuddy.settings.OpenCodeBuddySettingsService().getDefaultMode();
+            OpencodeSession session = host.getSession();
+            if (session != null) {
+                session.setPermissionMode(mode);
+                LOG.info("Loaded default mode from settings: " + mode);
+                com.opencodebuddy.notifications.OpencodeNotifier.setMode(host.getProject(), mode);
             }
         } catch (Exception e) {
-            LOG.warn("Failed to load permission mode: " + e.getMessage());
+            LOG.warn("Failed to load default mode: " + e.getMessage());
         }
     }
 
@@ -429,6 +427,10 @@ public class ChatWindowDelegate {
         messageDispatcher.registerHandler(new CliStatusHandler(handlerContext));
         messageDispatcher.registerHandler(new ClipboardHandler(handlerContext));
         messageDispatcher.registerHandler(new NodeProcessHandler(handlerContext));
+        this.releasesHandler = new com.opencodebuddy.handler.ReleasesHandler(handlerContext);
+        this.projectStatsHandler = new com.opencodebuddy.handler.ProjectStatsHandler(handlerContext);
+        messageDispatcher.registerHandler(this.releasesHandler);
+        messageDispatcher.registerHandler(this.projectStatsHandler);
 
         messageDispatcher.registerHandler(new WindowEventHandler(handlerContext, new WindowEventHandler.Callback() {
             @Override public void onHeartbeat(String content) { host.getWebviewWatchdog().handleHeartbeat(content); }
@@ -627,6 +629,12 @@ public class ChatWindowDelegate {
         // retryable "not running" row (alive:false).
         if (daemonStatusHandler != null) {
             daemonStatusHandler.checkAndPush();
+        }
+        if (projectStatsHandler != null) {
+            projectStatsHandler.prefetch();
+        }
+        if (releasesHandler != null) {
+            releasesHandler.prefetch();
         }
         // Rebuild the tab strip from the host on every boot. The host owns each
         // tab's settings (the editor-context switch among them), so the webview

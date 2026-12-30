@@ -228,11 +228,12 @@ public class SessionLifecycleManager {
             previousProvider = oldSession.getProvider();
             previousModel = oldSession.getModel();
         } else {
-            PropertiesComponent props = PropertiesComponent.getInstance();
-            String savedMode = props.getValue(PERMISSION_MODE_PROPERTY_KEY);
             OpencodeSession defaultSession = createDefaultSession();
-            previousPermissionMode = (savedMode != null && !savedMode.trim().isEmpty())
-                                             ? savedMode.trim() : defaultSession.getPermissionMode();
+            try {
+                previousPermissionMode = new com.opencodebuddy.settings.OpenCodeBuddySettingsService().getDefaultMode();
+            } catch (Exception e) {
+                previousPermissionMode = defaultSession.getPermissionMode();
+            }
             previousProvider = defaultSession.getProvider();
             previousModel = defaultSession.getModel();
         }
@@ -282,8 +283,10 @@ public class SessionLifecycleManager {
         host.getOpenCodeSDKBridge().preconnect(sessionId, workingDir);
 
         final StreamMessageCoalescer coalescerToFlush = newCoalescer;
+        final String effectiveWorkingDir = workingDir;
         newSession.loadFromServer().thenRun(() -> ApplicationManager.getApplication().invokeLater(() -> {
             completeHistoryLoadAfterCoalescerFlush(sessionId, newSession, coalescerToFlush);
+            restoreSessionModeFromServer(sessionId, newSession, effectiveWorkingDir);
         })).exceptionally(ex -> {
             ApplicationManager.getApplication().invokeLater(() -> {
                 host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("session.loaded")
@@ -328,6 +331,53 @@ public class SessionLifecycleManager {
                 host.markHistoryLoaded(sessionId);
             }
         });
+    }
+
+    /**
+     * Fetch the authoritative session metadata from opencode and restore the
+     * session's actual selected mode/agent (including custom primary agents)
+     * so historical sessions never stay stuck on the global default mode.
+     */
+    private void restoreSessionModeFromServer(String sessionId, OpencodeSession session, String workingDir) {
+        if (host.isDisposed() || session == null || sessionId == null || sessionId.isBlank()) {
+            return;
+        }
+        host.getOpenCodeSDKBridge().getSessionInfo(sessionId, workingDir)
+                .thenAccept(result -> {
+                    if (host.isDisposed() || result == null || !result.isJsonObject()) {
+                        return;
+                    }
+                    com.google.gson.JsonObject payload = result.getAsJsonObject();
+                    if (!payload.has("session") || !payload.get("session").isJsonObject()) {
+                        return;
+                    }
+                    com.google.gson.JsonObject info = payload.getAsJsonObject("session");
+                    if (!info.has("agent") || !info.get("agent").isJsonPrimitive()) {
+                        return;
+                    }
+                    String rawAgent = info.get("agent").getAsString().trim();
+                    if (rawAgent.isEmpty()) {
+                        return;
+                    }
+                    String mode = "default".equals(rawAgent) ? "build" : rawAgent;
+                    ApplicationManager.getApplication().invokeLater(() -> {
+                        if (host.isDisposed()) {
+                            return;
+                        }
+                        session.setPermissionMode(mode);
+                        com.google.gson.JsonObject restored = new com.google.gson.JsonObject();
+                        restored.addProperty("permissionMode", mode);
+                        host.publishTabEvent(com.opencodebuddy.tab.TabEvent.of("tab.state")
+                                .session(sessionId)
+                                .tab(host.findTabIdForSession(sessionId))
+                                .json("state", restored.toString())
+                                .build());
+                    });
+                })
+                .exceptionally(ex -> {
+                    LOG.warn("Failed to restore session mode from server for " + sessionId + ": " + ex.getMessage());
+                    return null;
+                });
     }
 
     private void syncRevertState(String sessionId, OpencodeSession session) {

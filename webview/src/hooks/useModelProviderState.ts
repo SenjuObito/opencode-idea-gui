@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { TFunction as I18nTFunction } from 'i18next';
 import { sendSessionCommand, sendWindowCommand } from '../utils/bridge';
+import { resolveDefaultMode } from '../components/ChatInputBox/providers/agentProvider';
 import type {
   PermissionMode,
   ReasoningEffort,
@@ -66,7 +67,7 @@ function resolveBoundSessionId(
 export function useModelProviderState({ addToast, t, currentSessionId, currentSessionIdRef }: UseModelProviderStateOptions) {
   const [currentProvider, setCurrentProvider] = useState('opencode');
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(
-    () => (localStorage.getItem('opencode.permissionMode') as PermissionMode) || 'default',
+    () => resolveDefaultMode(),
   );
   // `default` (send no variant) rather than `medium`: most opencode models do not
   // offer `medium` at all, so defaulting to it picked a level that never applied.

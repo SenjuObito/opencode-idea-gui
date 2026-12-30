@@ -2628,7 +2628,7 @@ public class OpencodeBuddyChatWindow {
         // from the (possibly brand-new, empty) tab being created.
         TabRecord activeRecord = tabRegistry.get(tabRegistry.getActiveTabId());
         OpencodeSession oldSession = activeRecord != null ? activeRecord.getSession() : null;
-        String previousPermissionMode = (oldSession != null) ? oldSession.getPermissionMode() : "default";
+        String defaultMode = readGlobalDefaultMode();
         String previousProvider = (oldSession != null) ? oldSession.getProvider() : "opencode";
         String previousModel = (oldSession != null) ? oldSession.getModel() : null;
 
@@ -2636,7 +2636,7 @@ public class OpencodeBuddyChatWindow {
                 stableTabId,
                 initialCwd,
                 session -> {
-                    session.setPermissionMode(previousPermissionMode);
+                    session.setPermissionMode(defaultMode);
                     session.setProvider(previousProvider);
                     if (previousModel != null) {
                         session.setModel(previousModel);
@@ -2650,6 +2650,19 @@ public class OpencodeBuddyChatWindow {
             handlerContext.registerSession(tabId, prepared.session());
         }
         return prepared.session();
+    }
+
+    /**
+     * The global default mode setting ("build" or "plan"), applied on plugin startup
+     * and when creating a new session tab.
+     */
+    private String readGlobalDefaultMode() {
+        try {
+            return settingsService.getDefaultMode();
+        } catch (Exception e) {
+            LOG.warn("Failed to read the default mode setting: " + e.getMessage());
+            return "build";
+        }
     }
 
     /**

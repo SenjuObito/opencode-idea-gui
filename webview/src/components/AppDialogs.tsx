@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import ConfirmDialog from './ConfirmDialog';
 import PlanApprovalDialog from './PlanApprovalDialog';
@@ -12,7 +12,7 @@ import ContextUsageDialog from './ContextUsageDialog';
 import PermissionDialog from './PermissionDialog';
 import AskUserQuestionDialog from './AskUserQuestionDialog';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from '../utils/permissionDialogTimeout';
-import { CHANGELOG_DATA } from '../version/changelog';
+import { requestReleases, useReleases } from '../version/releasesStore';
 import { getUnseenAnnouncements } from '../version/announcements';
 
 /**
@@ -109,6 +109,15 @@ export const AppDialogs = ({
   const promptDialogOpen = promptsVisible
     && (permissionDialogOpen || askUserQuestionDialogOpen || planApprovalDialogOpen);
 
+  const releases = useReleases();
+  const changelogOpen = showChangelogDialog && !promptDialogOpen;
+
+  useEffect(() => {
+    if (changelogOpen) {
+      requestReleases();
+    }
+  }, [changelogOpen]);
+
   return (
     <>
       <ConfirmDialog
@@ -153,9 +162,11 @@ export const AppDialogs = ({
         onClose={() => setAddModelDialogOpen(false)}
       />
       <ChangelogDialog
-        isOpen={showChangelogDialog && !promptDialogOpen}
+        isOpen={changelogOpen}
         onClose={closeChangelogDialog}
-        entries={CHANGELOG_DATA}
+        entries={releases.entries}
+        loading={releases.loading && releases.entries.length === 0}
+        error={releases.source === 'fallback' ? releases.error : undefined}
         announcements={unseenAnnouncements}
         onOpenSupportPage={openSupportPage}
       />

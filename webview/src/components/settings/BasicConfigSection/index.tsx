@@ -51,6 +51,9 @@ interface BasicConfigSectionProps {
   // Auto open file configuration
   autoOpenFileEnabled?: boolean;
   onAutoOpenFileEnabledChange?: (enabled: boolean) => void;
+  // Default mode configuration (applied on startup and new session)
+  defaultMode?: string;
+  onDefaultModeChange?: (mode: string) => void;
   // Send shortcut configuration
   sendShortcut?: 'enter' | 'cmdEnter';
   onSendShortcutChange?: (shortcut: 'enter' | 'cmdEnter') => void;
@@ -154,6 +157,8 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
 
       {activeTab === 'behavior' && (
         <BehaviorTab
+          defaultMode={props.defaultMode}
+          onDefaultModeChange={props.onDefaultModeChange}
           sendShortcut={props.sendShortcut}
           onSendShortcutChange={props.onSendShortcutChange}
           autoOpenFileEnabled={props.autoOpenFileEnabled}

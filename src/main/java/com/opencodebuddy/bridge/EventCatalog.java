@@ -186,6 +186,8 @@ public final class EventCatalog {
         byType.put("files.diff.result", "handleDiffResult");
         byType.put("files.edits.remove", "handleRemoveFileFromEdits");
         byType.put("tab.create.requested", "createSessionTab");
+        byType.put("github.releases.received", "onGithubReleasesReceived");
+        byType.put("project.stats.received", "onProjectStatsReceived");
 
         Map<String, String> byFunction = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : byType.entrySet()) {

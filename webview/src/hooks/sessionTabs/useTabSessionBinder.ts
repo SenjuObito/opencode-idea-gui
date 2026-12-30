@@ -8,6 +8,7 @@ import { statusSnapshotOf } from '../../store/tabStatusStore';
 import type { PermissionMode, ReasoningEffort } from '../../components/ChatInputBox/types';
 import { resolveSessionModel } from '../../components/ChatInputBox/modelSelectUtils';
 import { sendSessionCommand, sendHostCommand, sendTabCommand, cardDebugLog } from '../../utils/bridge';
+import { resolveDefaultMode } from '../../components/ChatInputBox/providers/agentProvider';
 import { observeHostEpoch, resetHostDispatcherEpochs } from '../../utils/hostDispatcher';
 import { hostEventHandler, registerHostEvents, unregisterHostEvents } from '../../utils/hostEventRegistry';
 import { endTransition, transitionTargetFor } from '../windowCallbacks/tabTransition';
@@ -275,7 +276,7 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
           loading,
           streamingActive,
           activeTurnId,
-          permissionMode: 'default',
+          permissionMode: resolveDefaultMode(),
           reasoningEffort: 'default',
           filteredFileChanges: [],
           contextInfo: null,
@@ -624,8 +625,10 @@ export function useTabSessionBinder(options: UseTabSessionBinderOptions) {
       if (resolvedModel) {
         setSelectedModel?.(resolvedModel, { silent: true });
       }
-      setPermissionMode?.(resolvedMode);
-      syncPermissionModeTo(sessionId, resolvedMode);
+      if (historyMode) {
+        setPermissionMode?.(historyMode as PermissionMode);
+        syncPermissionModeTo(sessionId, historyMode as PermissionMode);
+      }
       setReasoningEffort?.(resolvedEffort);
 
       setLoadingStartTime?.(null);

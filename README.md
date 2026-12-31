@@ -302,4 +302,16 @@ Contributions are what make the open source community such an amazing place to l
 - **License** — released under the **MIT License**. See [`LICENSE`](./LICENSE).
 - **Special Thanks** — inspired by the upstream project [`jetbrains-cc-gui`](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui) and its sibling VS Code build [`opencode-vscode-plugin`](https://github.com/SenjuObito/opencode-vscode-plugin).
 
+---
+
+## 💖 Support the Project
+
+If OpenCode Buddy saves you time, you can buy the author a coffee.
+
+| WeChat Pay | Alipay | PayPal |
+|:---:|:---:|:---:|
+| <img src="media/wallet.png" width="200" alt="WeChat Pay QR code"> | <img src="media/wallet-alipay.png" width="200" alt="Alipay QR code"> | <img src="media/wallet-paypal.png" width="200" alt="PayPal"> |
+
+Every sponsor is added to the [sponsors list](./SPONSORS.md), no matter the amount. Thank you for your support!
+
 <p align="right">(<a href="#readme-top">back to top ↑</a>)</p>

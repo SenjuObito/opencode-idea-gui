@@ -292,6 +292,16 @@ cd webview && npm ci && npm run build && cd ..
 - **许可证** —— 基于 **MIT License** 开源。详情参见 [`LICENSE`](./LICENSE)。
 - **特别致谢** —— 感谢上游项目 [`jetbrains-cc-gui`](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui) 的启发与卓越实践，以及同源的 VS Code 版本 [`opencode-vscode-plugin`](https://github.com/SenjuObito/opencode-vscode-plugin)。
 
-如果这个项目对你有帮助，欢迎 [赞助支持 →](SPONSORS.md)。
+---
+
+## 💖 赞助支持
+
+如果 OpenCode Buddy 为你节省了时间，欢迎请作者喝杯咖啡。
+
+| 微信支付 | 支付宝 | PayPal |
+|:---:|:---:|:---:|
+| <img src="media/wallet.png" width="200" alt="微信赞赏码"> | <img src="media/wallet-alipay.png" width="200" alt="支付宝赞赏码"> | <img src="media/wallet-paypal.png" width="200" alt="PayPal"> |
+
+无论金额多少，赞助者都会被加入[赞助者列表](./SPONSORS.md)，感谢你的支持！
 
 <p align="right">(<a href="#readme-top">back to top ↑</a>)</p>

@@ -11,6 +11,8 @@ import { openBrowser } from '../utils/bridge';
 
 vi.mock('../utils/bridge', () => ({
   openBrowser: vi.fn(),
+  cardDebugLog: vi.fn(),
+  sendBridgeEvent: vi.fn(),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -118,7 +120,7 @@ describe('ChangelogDialog announcements and star banner', () => {
     expect(screen.getByText('项目已开源')).toBeTruthy();
     expect(screen.queryByText('v1.2.0')).toBeNull();
 
-    fireEvent.click(screen.getByLabelText('Next version'));
+    fireEvent.click(screen.getByRole('button', { name: 'changelog.tabChangelog' }));
 
     expect(screen.queryByText('欢迎')).toBeNull();
     expect(screen.getByText('v1.2.0')).toBeTruthy();
@@ -140,24 +142,22 @@ describe('ChangelogDialog announcements and star banner', () => {
     expect(openBrowser).toHaveBeenCalledWith('https://example.com/announcement');
   });
 
-  it('opens the support page for a support action', () => {
-    const onOpenSupportPage = vi.fn();
+  it('opens the inline support QR view for a support action', () => {
     render(
       <ChangelogDialog
         isOpen
         onClose={() => {}}
         entries={[entry]}
         announcements={[announcement]}
-        onOpenSupportPage={onOpenSupportPage}
       />,
     );
 
     fireEvent.click(screen.getByText('赞赏一杯奶茶'));
-    expect(onOpenSupportPage).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('changelog.supportTitle')).toBeTruthy();
     expect(openBrowser).not.toHaveBeenCalled();
   });
 
-  it('hides the support action when no support page handler is provided', () => {
+  it('keeps the support action visible even when no external support handler is provided', () => {
     render(
       <ChangelogDialog
         isOpen
@@ -167,7 +167,7 @@ describe('ChangelogDialog announcements and star banner', () => {
       />,
     );
 
-    expect(screen.queryByText('赞赏一杯奶茶')).toBeNull();
+    expect(screen.getByText('赞赏一杯奶茶')).toBeTruthy();
     expect(screen.getByText('了解详情')).toBeTruthy();
   });
 });

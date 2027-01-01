@@ -58,7 +58,7 @@ describe('SponsorsSection', () => {
     render(<SponsorsSection entries={[]} onCelebrate={vi.fn()} />);
 
     expect(screen.getByText('Starlight Guardians')).toBeTruthy();
-    expect(screen.getByText('Since v2.1.4 (2026-12-30)')).toBeTruthy();
+    expect(screen.getByText('Since v2.0.3 (2026-11-02)')).toBeTruthy();
     expect(screen.getByText('2 lit the spark')).toBeTruthy();
   });
 

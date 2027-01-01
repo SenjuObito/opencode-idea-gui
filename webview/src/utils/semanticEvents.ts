@@ -170,6 +170,9 @@ export const SEMANTIC_HANDLERS: Record<string, string> = {
   'files.diff.result': 'handleDiffResult',
   'files.edits.remove': 'handleRemoveFileFromEdits',
   'tab.create.requested': 'createSessionTab',
+  'github.releases.received': 'onGithubReleasesReceived',
+  'project.stats.received': 'onProjectStatsReceived',
+  'sponsors.received': 'onSponsorsReceived',
 };
 
 /**

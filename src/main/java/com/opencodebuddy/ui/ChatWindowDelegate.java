@@ -225,6 +225,7 @@ public class ChatWindowDelegate {
     private DaemonStatusHandler daemonStatusHandler;
     private com.opencodebuddy.handler.ReleasesHandler releasesHandler;
     private com.opencodebuddy.handler.ProjectStatsHandler projectStatsHandler;
+    private com.opencodebuddy.handler.SponsorsHandler sponsorsHandler;
 
     public ChatWindowDelegate(DelegateHost host) {
         this.host = host;
@@ -429,8 +430,10 @@ public class ChatWindowDelegate {
         messageDispatcher.registerHandler(new NodeProcessHandler(handlerContext));
         this.releasesHandler = new com.opencodebuddy.handler.ReleasesHandler(handlerContext);
         this.projectStatsHandler = new com.opencodebuddy.handler.ProjectStatsHandler(handlerContext);
+        this.sponsorsHandler = new com.opencodebuddy.handler.SponsorsHandler(handlerContext);
         messageDispatcher.registerHandler(this.releasesHandler);
         messageDispatcher.registerHandler(this.projectStatsHandler);
+        messageDispatcher.registerHandler(this.sponsorsHandler);
 
         messageDispatcher.registerHandler(new WindowEventHandler(handlerContext, new WindowEventHandler.Callback() {
             @Override public void onHeartbeat(String content) { host.getWebviewWatchdog().handleHeartbeat(content); }
@@ -635,6 +638,9 @@ public class ChatWindowDelegate {
         }
         if (releasesHandler != null) {
             releasesHandler.prefetch();
+        }
+        if (sponsorsHandler != null) {
+            sponsorsHandler.prefetch();
         }
         // Rebuild the tab strip from the host on every boot. The host owns each
         // tab's settings (the editor-context switch among them), so the webview

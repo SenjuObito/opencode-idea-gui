@@ -21,6 +21,7 @@ export interface ReleasesState {
 }
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 5_000;
 
 let state: ReleasesState = {
   entries: [],
@@ -29,7 +30,15 @@ let state: ReleasesState = {
 };
 let lastSuccessAt = 0;
 let bridgeInstalled = false;
+let requestTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
+
+function clearRequestTimer(): void {
+  if (requestTimer !== null) {
+    clearTimeout(requestTimer);
+    requestTimer = null;
+  }
+}
 
 function emit(): void {
   listeners.forEach((listener) => {
@@ -47,18 +56,20 @@ function updateState(next: ReleasesState): void {
 }
 
 function applyFallback(error?: string): void {
+  clearRequestTimer();
   if (error) {
-    cardDebugLog('[releasesStore] fallback to bundled CHANGELOG_DATA:', error);
+    cardDebugLog('[releasesStore] silently falling back to bundled CHANGELOG_DATA:', error);
   }
   updateState({
     entries: CHANGELOG_DATA,
     loading: false,
     source: 'fallback',
-    error,
+    error: undefined,
   });
 }
 
 export function handleGithubReleasesReceived(payload: unknown): void {
+  clearRequestTimer();
   let raw: unknown = payload;
   if (raw && typeof raw === 'object' && 'data' in raw) {
     raw = (raw as { data?: unknown }).data;
@@ -75,6 +86,10 @@ export function handleGithubReleasesReceived(payload: unknown): void {
   }
 
   if (!parsed || parsed.ok !== true) {
+    if (state.source === 'fallback' && !state.loading) {
+      cardDebugLog('[releasesStore] late host error ignored while showing fallback:', parsed?.error);
+      return;
+    }
     applyFallback(parsed?.error || 'Invalid releases response from host');
     return;
   }
@@ -117,6 +132,13 @@ export function requestReleases(force = false): void {
     loading: true,
     error: undefined,
   });
+  clearRequestTimer();
+  requestTimer = setTimeout(() => {
+    requestTimer = null;
+    if (state.loading) {
+      applyFallback('timed out loading GitHub releases');
+    }
+  }, REQUEST_TIMEOUT_MS);
   sendBridgeEvent('get_github_releases');
 }
 
